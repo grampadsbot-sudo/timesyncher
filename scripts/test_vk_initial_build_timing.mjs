@@ -260,6 +260,16 @@ try {
     assert.match(customerSection(card, { wave: 'offline' }), /initial-build: FLAGGED \(major\)/);
     assert.equal(severityOf(card), 'major');
   }
+  const retry = await send(empty, 2, blurb, classification);
+  assert.equal(retry.state.research.turn, 2);
+  assert.equal(retry.state.research.key, `${emptyState.research.key}-retry`);
+  assert.deepEqual(retry.state.research.build.items_by_type, expected);
+  assert.equal((await measureInitialBuild(db, empty.tripId, empty.tag)).turn, 2);
+  assert.equal(score(await measureInitialBuild(db, empty.tripId, empty.tag)).findings[0].status, 'PASS');
+  const queryCountAfterRetry = queries.length;
+  const next = await send(empty, 3, blurb, classification);
+  assert.equal(next.state.research.turn, 2);
+  assert.equal(queries.length, queryCountAfterRetry);
   const isolated = await measureInitialBuild(db, randomUUID(), thin.tag);
   assert.equal(isolated, null);
   for (const dir of ['src', 'routes', 'public']) {

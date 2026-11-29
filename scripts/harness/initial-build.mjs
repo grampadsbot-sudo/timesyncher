@@ -19,7 +19,9 @@ export async function measureInitialBuild(db, tripId, tag) {
         where rev.trip_id = vacation.id and rev.phase in ('reply_ready', 'shipped')
           and rev.state_json::jsonb->'research' ? 'build'
           and rev.state_json::jsonb->'research'->>'turn' = rev.turn::text
-        order by customer_turn, rev.revision limit 1
+        order by case when customer_turn <= 2
+          and rev.state_json::jsonb #> '{research,build,items_by_type}' <> '{}'::jsonb then 0 else 1 end,
+          customer_turn, rev.revision limit 1
       ) result on true
     `;
     if (!row) return null;

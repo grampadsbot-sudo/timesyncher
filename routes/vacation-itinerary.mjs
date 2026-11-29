@@ -49,6 +49,7 @@ import {
   markWorkerJobLiveHandled,
   persistVacationAppOutboundReply,
   storeReplyFailure,
+  vacationAppChatPostStatus,
   vacationAppTurnPayloadForClient,
 } from '../src/vacation/reply-ship.mjs';
 import { persistIntakeLodgingLookupOnCustomerTurn, persistIntakeLodgingThings } from '../src/vacation/intake-lodging-thing.mjs';
@@ -1072,7 +1073,7 @@ async function handleVacationApp(req, res, db, url) {
       const synced = await boundedPostStep(() => syncSearchProgressStage(db, selected.id, { publicUrl: selected?.publicUrl || '' }), postStarted);
       searchProgress = synced === POST_STEP_SKIPPED ? null : searchProgressForClient(synced);
     }
-    return sendJson(res, postStatus, {
+    return sendJson(res, vacationAppChatPostStatus(postStatus, queued), {
       trip: selected,
       ...queued,
       searchProgress,

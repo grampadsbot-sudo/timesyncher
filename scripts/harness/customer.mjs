@@ -230,7 +230,7 @@ export async function runCustomer(story, options) {
     ...(dialogPdfStatus ? { dialog_pdf_status: dialogPdfStatus } : {}),
     ...(played?.planningFallbacks?.count ? { planning_fallbacks: played.planningFallbacks } : {}),
     ...(played?.rescuedTimeouts?.count ? { rescued_timeouts: { count: played.rescuedTimeouts.count, turns: played.rescuedTimeouts.turns || [], timeouts: played.rescuedTimeouts.timeouts || 0 } } : {}),
-    ...(reason === 'turn-not-stored' || reason === 'first-intake-reply-flagged' || reason === 'key-limit' ? { turn_http: played?.exchange || null } : {}),
+    ...(played?.exchange?.post_status === 502 || reason === 'turn-not-stored' || reason === 'first-intake-reply-flagged' || reason === 'key-limit' ? { turn_http: played?.exchange || null } : {}),
   });
   if (Array.isArray(played?.interimFlags) && played.interimFlags.length) card.interim_flags = played.interimFlags;
   if (story.coupon) card.coupon_redemption = publicCouponResult(played?.couponRedemption) || { status: 'not-run', pass: false, detail: reason || 'not-run' };

@@ -84,7 +84,7 @@ export async function prepareProactiveTripState({
   if (!planningRow) return null;
   const planningState = JSON.parse(planningRow.state_json);
   const effectiveTurn = planningState.updated_turn;
-  const key = proactiveResearchKey({
+  const researchKey = proactiveResearchKey({
     id: planningState.trip_id,
     destination: planningState.saved.trip.destination,
     start_date: planningState.saved.trip.start,
@@ -105,9 +105,18 @@ export async function prepareProactiveTripState({
         refs: [], missing_inputs: criteria.missing }],
     });
   }
-  if (!key || !canSave || criteria.missing.length || planningState.research.key === key) {
+  if (!researchKey || !canSave || criteria.missing.length) {
     return revisionStore.prepare(readyArgs);
   }
+  const { research } = planningState;
+  const retryKey = `${researchKey}-retry`;
+  const sameResearch = research.key === researchKey;
+  const retry = sameResearch && research.turn === 1 && effectiveTurn === 2
+    && research.build && Object.keys(research.build.items_by_type).length === 0;
+  if ((sameResearch && !retry) || research.key === retryKey) {
+    return revisionStore.prepare(readyArgs);
+  }
+  const key = retry ? retryKey : researchKey;
 
   const buildStarted = Date.now();
   const researched = await searchImpl({

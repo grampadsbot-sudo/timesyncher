@@ -41,6 +41,7 @@ export function writeOutcomes(outDir, payload) {
       customerTurnCount: Number(payload?.customerTurnCount) || turns.filter((turn) => turn.role === 'customer').length,
       hitTurnCap: payload?.hitTurnCap === true,
       reason: payload?.reason || '',
+      ...(payload?.exchange?.post_status === 502 ? { turn_http: payload.exchange } : {}),
       planningFallbacks: { count: Number(rawFallbacks.count) || fallbackTurns.length, turns: fallbackTurns },
       rescuedTimeouts: rescuedTimeoutsSummary(payload?.rescuedTimeouts),
       costs,

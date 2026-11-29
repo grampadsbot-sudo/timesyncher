@@ -864,7 +864,7 @@ export async function jevChooseRewrite({ customerTurn, draft, options, env = pro
 export const INTERIM_MODEL = OPENROUTER_TIER_CHAT_MODELS[1];
 export const TIERED_REPLY_TIMEOUT_MS = 20000;
 
-export async function callTieredModel({ rules, jev, customerTurn, stage, screen, destination, memory, upsell, postIntake = false, env = process.env, forceModel = '', timeoutMs = 0, systemExtra = '', tripContext = null, planTable = null, planLine = '', seatDollars = null, seat = null, planOwned = false, intakeReplyTurn = false, replyFacts = null, tier1CompactReasoning = false, purpose = 'reply_draft', tripStateContext = null, tripStateMode = 'write' }) {
+export async function callTieredModel({ rules, jev, customerTurn, stage, screen, destination, memory, upsell, postIntake = false, env = process.env, forceModel = '', timeoutMs = 0, systemExtra = '', tripContext = null, planTable = null, planLine = '', seatDollars = null, seat = null, planOwned = false, intakeReplyTurn = false, replyFacts = null, tier1CompactReasoning = false, purpose = 'reply_draft', tripStateContext = null, tripStateMode = 'write', allowCompactRetry = true }) {
   const modelTier = Number(jev?.modelTier);
   const responseModel = forceModel || openRouterChatModelForTier(modelTier);
   if ((!forceModel && !jev?.jevRan) || !isBakeoffModelId(responseModel)) {
@@ -873,7 +873,7 @@ export async function callTieredModel({ rules, jev, customerTurn, stage, screen,
   const effectiveTier = forceModel ? (Number.isInteger(modelTier) ? modelTier : 1) : modelTier;
   const args = { rules, jev, customerTurn, stage, screen, modelTier: effectiveTier, responseModel, destination, memory, upsell, postIntake, env, timeoutMs, systemExtra, tripContext, planTable, planLine, seatDollars, seat, planOwned, intakeReplyTurn, replyFacts, tier1CompactReasoning, purpose, tripStateContext, tripStateMode };
   const first = await callOpenRouterTieredChat(args);
-  if (!openRouterShouldCompactRetry({ modelTier: effectiveTier, tier1CompactReasoning, result: first })) return first;
+  if (!allowCompactRetry || !openRouterShouldCompactRetry({ modelTier: effectiveTier, tier1CompactReasoning, result: first })) return first;
   const retry = await callOpenRouterTieredChat({ ...args, tier1CompactReasoning: true, timeoutMs: timeoutMs > 0 ? timeoutMs : TIERED_REPLY_TIMEOUT_MS });
   const combinedCost = sumTurnCost(first.cost, retry.cost) || retry.cost || first.cost || null;
   const combinedMs = (Number(first.genLatencyMs) || 0) + (Number(retry.genLatencyMs) || 0);

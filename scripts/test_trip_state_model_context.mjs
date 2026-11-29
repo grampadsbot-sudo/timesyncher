@@ -246,19 +246,31 @@ try {
   assert.deepEqual(unbackedJevPayloads[1].state.trip_state_pin, draftPin);
 
   const stillFalseRewrite = 'I added Sunset Pier to Wednesday afternoon and updated your schedule.\nWHAT_I_CHANGED: Clarified the afternoon timing.';
-  const blockedResult = await withMockFetch(async (url, init) => {
+  const retryCalls = [];
+  const retryResult = await withMockFetch(async (url, init) => {
     const body = JSON.parse(init.body);
     if (new URL(url).pathname.endsWith('/decisions')) {
-      return Response.json({ answers: { overall_quality: { score: 4 }, disposition: { choice: 'keep' }, fix_focus: { choice: 'keep' }, claims_mutation: { noul: 0.95 }, change_claim_grounded: { noul: 0.05 }, route_type: { choice: 'itinerary_advice' }, needs_day_for_note: { noul: 0.05 } } });
+      const grounded = body.state.draft === correctedRewrite.split('\n')[0];
+      assert.deepEqual(body.state.trip_state_pin, draftPin);
+      return Response.json({ answers: { overall_quality: { score: 4 }, disposition: { choice: 'keep' }, fix_focus: { choice: 'keep' }, claims_mutation: { noul: grounded ? 0.05 : 0.95 }, change_claim_grounded: { noul: grounded ? 0.98 : 0.05 }, route_type: { choice: 'itinerary_advice' }, needs_day_for_note: { noul: 0.05 } } });
     }
-    const isRewrite = body.messages[0].content.map((part) => part.text).join('\n').includes(TRIP_STATE_REWRITE_INSTRUCTION);
-    return Response.json({ model: body.model, choices: [{ message: { content: isRewrite ? stillFalseRewrite : falseClaimDraft } }] });
+    retryCalls.push(body);
+    const content = [falseClaimDraft, stillFalseRewrite, correctedRewrite][retryCalls.length - 1];
+    assert.ok(content);
+    return Response.json({ model: body.model, choices: [{ message: { content } }] });
   }, () => produceLiveAppReply({
     customerTurn: 'Can you add Sunset Pier to Wednesday?', session: { trip_id: tripId, customer_id: actorId, display_name: 'Maya' },
     priorTurns: sentinelHistory, trip, tripStateRevision: emptyReceiptRevision, env: OFFLINE_ENV, understanding: BASE_INTENT,
   }));
-  assert.equal(blockedResult.reply, null);
-  assert.equal(blockedResult.reason, 'rewrite_unbacked_change_claim');
+  assert.equal(retryCalls.length, 3);
+  assert.equal(retryCalls[2].model, retryCalls[1].model);
+  assert.equal(retryCalls[2].tools, undefined);
+  assert.deepEqual(JSON.parse(retryCalls[2].messages[1].content[0].text).pin, draftPin);
+  assert.match(JSON.stringify(retryCalls[2].messages), /unbacked change claim without matching last_actions receipt/);
+  assert.equal(retryResult.reply, correctedRewrite.split('\n')[0]);
+  assert.equal(retryResult.quality.rewritten, true);
+  assert.equal(retryResult.log.rewriteFactCheck, 'unbacked_change_claim');
+  assert.deepEqual(retryResult.log.rewriteAttempts.map(({ error }) => error), ['rewrite_unbacked_change_claim', null]);
 
   const deferredPin = pinTripStateContext(verifiedRevision, { customerTurn: 'Put Botanical Gardens on Tuesday.' });
   const deferredCalls = [];
