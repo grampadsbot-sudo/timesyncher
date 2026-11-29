@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { playCustomerTurns, turnFailure } from './harness/live-play.mjs';
 import { runCustomer } from './harness/customer.mjs';
+import { writeOutcomes } from './harness/outcomes.mjs';
 
 const story = JSON.parse(fs.readFileSync(new URL('./fixtures/harness/story-dry-run.json', import.meta.url), 'utf8'));
 story.reply_backend = 'openrouter';
@@ -13,6 +14,11 @@ const origin = 'https://vacation-staging.timesyncher.com';
 const tripId = '11111111-2222-4333-8444-555555555555';
 const sessionToken = 'fixture-session-token-value-123';
 const shareSlug = 'intake-throwaway-slug';
+story.turns[0] = {
+  ...story.turns[0],
+  text: `Can you save the morning visit? See https://example.com/shared/${shareSlug} and ${sessionToken}`,
+};
+const redactedCustomerText = 'Can you save the morning visit? See [redacted-share] and [redacted]';
 const failed = {
   ok: false,
   status: 'reply_unavailable',
@@ -31,7 +37,7 @@ const played = await playCustomerTurns(story, {
   token: sessionToken,
   tripId,
   hosts: [],
-  waitMs: 0,
+  waitMs: 0, probeDelaysMs: [0],
   secrets: [sessionToken, shareSlug],
   fetchImpl: async (url, init) => {
     const parsed = new URL(String(url));
@@ -53,6 +59,8 @@ assert.equal(turnFailure(502, failed), 'turn-not-stored');
 assert.equal(played.reason, 'turn-not-stored');
 assert.equal(played.storedTurns, 0);
 assert.equal(played.exchange.post_status, 502);
+assert.equal(played.exchange.customer_turn, 1);
+assert.equal(played.exchange.customer_text, redactedCustomerText);
 assert.equal(played.exchange.body.status, 'reply_unavailable');
 assert.equal(played.exchange.body.error, 'The operation was aborted.');
 assert.equal(played.exchange.body.modelId, null);
@@ -82,12 +90,17 @@ assert.equal(card.turns[0].stored_model, '');
 assert.equal(card.cost.state, 'not-run');
 assert.equal(card.turn_http.post_status, 502);
 assert.equal(card.turn_http.body.error, 'The operation was aborted.');
+assert.equal(card.turn_http.customer_text, redactedCustomerText);
 assert.deepEqual(card.turn_http.polls, []);
 const written = fs.readFileSync(path.join(dir, 'scorecard.json'), 'utf8');
 assert.equal(written.includes(sessionToken), false);
 assert.equal(written.includes(shareSlug), false);
 assert.match(written, /reply_unavailable/);
 assert.match(written, /The operation was aborted/);
+writeOutcomes(dir, played);
+const outcomes = JSON.parse(fs.readFileSync(path.join(dir, 'outcomes.json'), 'utf8'));
+assert.equal(outcomes.turn_http.body.error, failed.error);
+assert.equal(outcomes.turn_http.customer_text, redactedCustomerText);
 fs.rmSync(dir, { recursive: true, force: true });
 
 const flaggedBody = {

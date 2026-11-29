@@ -290,16 +290,20 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     if (final !== draft) note('finish-rewrite', final);
     const failure = turnFailure(final.status, final.body) || turnFailure(draft.status, draft.body);
     timings.push({ n: index + 1, customer_ms: customerMs, wall_ms: draft.wall_ms + (final === draft ? 0 : final.wall_ms), http_status: final.status });
-    const failedBody = final.body?.ok === false || final.status >= 400 ? final.body : draft.body;
+    const failedSent = final.body?.ok === false || final.status >= 400 ? final : draft;
+    const exchangeSecrets = [...secrets, token, shareToken];
     const exchange = {
-      post_status: (final.body?.ok === false || final.status >= 400 ? final : draft).status,
-      body: redactExchangeBody(failedBody, secrets),
+      post_status: failedSent.status,
+      body: redactExchangeBody(failedSent.body, exchangeSecrets),
+      ...(failedSent.status === 502 ? {
+        customer_turn: index + 1,
+        customer_text: redactExchangeBody(turn.text, exchangeSecrets),
+      } : {}),
       polls: timeline.filter((entry) => entry.kind === 'poll'),
       timeline,
     };
     if (failure) {
       if (failure === 'turn-not-stored') {
-        const failedSent = final.body?.ok === false || final.status >= 400 ? final : draft;
         const probes = [];
         exchange.probes = probes;
         let probe = null;
@@ -371,7 +375,9 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
         const wallBody = classifyAppFailure(final.status, final.body) ? final.body : draft.body;
         return finish(failure, { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: spendLimitDetail(failure, wallBody), exchange: redactExchangeUrls(exchange), customerTurns });
       }
-      return finish(failure, { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: final.body?.error || draft.body?.error || failure, exchange: failure === 'turn-not-stored' || failure === 'first-intake-reply-flagged' ? exchange : null, customerTurns });
+      const failedExchange = failedSent.status === 502 ? redactExchangeUrls(exchange)
+        : failure === 'turn-not-stored' || failure === 'first-intake-reply-flagged' ? exchange : null;
+      return finish(failure, { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: final.body?.error || draft.body?.error || failure, exchange: failedExchange, customerTurns });
     }
     let reply = replyText(final.body) || replyText(draft.body);
     const stamp = replyModelStamp(final.body?.reply ? final.body : draft.body);

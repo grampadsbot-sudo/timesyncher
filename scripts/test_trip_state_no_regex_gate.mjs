@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { intId } from '../src/vacation/intake-shared-trip.mjs';
 import { produceLiveAppReply } from '../src/vacation/live-app-turn.mjs';
-import { commitShippedRewrite, persistVacationAppOutboundReply } from '../src/vacation/reply-ship.mjs';
+import { commitShippedRewrite, persistVacationAppOutboundReply, vacationAppChatPostStatus } from '../src/vacation/reply-ship.mjs';
 import { digestTripState, readTripStateSite } from '../src/vacation/trip-state-action-site.mjs';
 import { createTripStateRevisionStore } from '../src/vacation/trip-state-revision-store.mjs';
 import { applyTripStateJevQuality } from '../src/vacation/trip-state-model-context.mjs';
@@ -19,6 +19,7 @@ const requestIds = {
   deferred: 'b26c3657-7ee5-4bb2-aa55-6a0a106b894b',
   stale: '542b64c5-117d-46d2-8b42-00e26a2f9929',
   ungrounded: 'caeacf5b-0a08-4064-b5cc-fdc0388270de',
+  unbacked: 'bcff0136-1120-4a64-9a9a-17edd76bd66d',
 };
 const dayId = String(intId(`${tripId}:day:2027-04-06`));
 const trip = {
@@ -70,7 +71,7 @@ const hooks = {
   tripStateStore: store,
 };
 
-async function generate(revision, draft, ungroundedRewrite = '') {
+async function generate(revision, draft, ungroundedRewrite = '', unbacked = false) {
   const originalFetch = globalThis.fetch;
   const originalPath = process.env.PATH;
   const writerPins = [];
@@ -84,11 +85,13 @@ async function generate(revision, draft, ungroundedRewrite = '') {
         overall_quality: { score: ungroundedRewrite ? 1 : 4 },
         disposition: { choice: ungroundedRewrite ? 'rewrite' : 'keep' },
         fix_focus: { choice: ungroundedRewrite ? 'misses_ask' : 'keep' },
-        claims_mutation: { noul: ungroundedRewrite ? 0.01 : 0.99 }, change_claim_grounded: { noul: 0.99 },
+        claims_mutation: { noul: ungroundedRewrite && !unbacked ? 0.01 : 0.99 },
+        change_claim_grounded: { noul: unbacked ? 0.01 : 0.99 },
       } });
     }
     writerPins.push(JSON.parse(body.messages[1].content[0].text).pin);
-    const text = writerPins.length === 1 ? draft : `${ungroundedRewrite || draft}\nWHAT_I_CHANGED: Reworded the reply.`;
+    const text = writerPins.length === 1 ? draft
+      : unbacked && writerPins.length === 3 ? '' : `${ungroundedRewrite || draft}\nWHAT_I_CHANGED: Reworded the reply.`;
     return Response.json({ model: body.model, choices: [{ message: { content: text } }] });
   };
   process.env.PATH = '/nonexistent';
@@ -99,6 +102,7 @@ async function generate(revision, draft, ungroundedRewrite = '') {
       understanding: { intent: { asksPrice: false, asksAccess: false, pullsAccess: false, seats: [], ask: false } },
     });
     assert.deepEqual(writerPins, Array(writerPins.length).fill(produced.tripStateContext.pin));
+    if (unbacked) assert.equal(writerPins.length, 3);
     assert.deepEqual(judgePins, Array(ungroundedRewrite ? 2 : 1).fill(produced.tripStateContext.pin));
     return produced;
   } finally {
@@ -148,6 +152,21 @@ try {
   assert.equal(fallback.status, 'replied');
   assert.equal(fallback.reply, safeReply);
   assert.deepEqual(await db`select body from transcript_turns where request_id = ${requestIds.ungrounded}`, [{ body: safeReply }]);
+
+  const unbacked = await generate(await prepare(requestIds.unbacked, 6),
+    'I moved Cedar Garden to the morning.', 'Your Tuesday afternoon visit to Cedar Garden is now booked.', true);
+  assert.equal(unbacked.quality.unbackedChangeClaim, true);
+  assert.equal(unbacked.log.rewriteAttempts.length, 2);
+  assert.equal(unbacked.log.rewriteAttempts[0].error, 'rewrite_unbacked_change_claim');
+  assert.equal(unbacked.log.rewriteAttempts[1].text, null);
+  assert.equal((await ship(requestIds.unbacked, { ...unbacked, reply: verifiedDraft })).error, 'trip_state_reply_unverified');
+  const recovered = await ship(requestIds.unbacked, unbacked);
+  assert.equal(vacationAppChatPostStatus(201, recovered), 200);
+  assert.equal(recovered.reply, safeReply);
+  const [storedFallback] = await db`select body, payload from transcript_turns where request_id = ${requestIds.unbacked}`;
+  assert.equal(storedFallback.body, safeReply);
+  assert.equal(storedFallback.payload.liveTranscript.rewriteFactCheck, 'unbacked_change_claim');
+  assert.equal(storedFallback.payload.liveTranscript.rewriteAttempts[0].error, 'rewrite_unbacked_change_claim');
 
   const meta = {
     tripState: {

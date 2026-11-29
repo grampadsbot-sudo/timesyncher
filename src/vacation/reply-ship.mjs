@@ -25,6 +25,10 @@ function tripStateReplyFailure(error) {
   return { ok: false, status: 'reply_unavailable', reply: null, error };
 }
 
+export function vacationAppChatPostStatus(postStatus, queued) {
+  return postStatus === 201 && queued.replyRecovered === true ? 200 : postStatus;
+}
+
 async function withPostReplyCallTelemetry(db, requestId, appLive, work) {
   let storedCalls = appLive.openrouterTotals?.calls ?? 0;
   const save = async () => {
@@ -283,6 +287,7 @@ export async function persistVacationAppOutboundReply({
     ok: true,
     status: 'replied',
     reply: produced.reply,
+    ...(tripStateReady && appLive.rewriteFactCheck === 'unbacked_change_claim' ? { replyRecovered: true } : {}),
     ...appReplyTelemetry(appLive),
     appTurnIndex: appLive.turnIndex,
     itinerary,
