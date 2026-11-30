@@ -23,10 +23,19 @@ function isSetupStubTitle(title) {
   return /^timesyncher\s+vacation\s+setup$/i.test(title);
 }
 
+export function tripItineraryItemCount(trip) {
+  if (!trip || typeof trip !== 'object') return 0;
+  const raw = trip.itineraryItemCount ?? trip.itinerary_item_count ?? trip.item_count ?? trip.itemCount ?? trip.thing_count ?? trip.thingCount;
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const count = Number(raw);
+    if (Number.isFinite(count)) return Math.max(0, Math.trunc(count));
+  }
+  if (trip.hasItineraryItems === true || trip.has_itinerary_items === true || trip.has_items === true || trip.hasItems === true) return 1;
+  return 0;
+}
+
 function tripHasItems(trip) {
-  if (trip.has_items === true || trip.hasItems === true) return true;
-  const count = Number(trip.item_count ?? trip.itemCount ?? trip.thing_count ?? trip.thingCount ?? 0);
-  return Number.isFinite(count) && count > 0;
+  return tripItineraryItemCount(trip) > 0;
 }
 
 export function isPlaceholderTripRecord(trip = {}) {

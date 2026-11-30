@@ -74,6 +74,8 @@ function tripSummary(row, origin) {
     current: Boolean(row.current),
     publicUrl: `${origin}/shared/${slug}/`,
     shareToken: slug,
+    itineraryItemCount: 1,
+    hasItineraryItems: true,
   };
 }
 

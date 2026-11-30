@@ -244,6 +244,8 @@ const server = createServer(async (req, res) => {
         endDate: '2027-04-05',
         status: 'planning',
         publicUrl: site.replace('?embed=1', '/'),
+        itineraryItemCount: 1,
+        hasItineraryItems: true,
       }],
       turns: [{
         id: 'turn-welcome',

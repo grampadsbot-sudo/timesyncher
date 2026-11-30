@@ -102,6 +102,7 @@ import { resolveVacationAppQueueIntake } from '../src/vacation/vacation-app-queu
 import { tryHandleAiMcpChatTurn } from '../src/vacation/mcp-reservations-chat.mjs';
 import { tryHandlePendingPreviewChatTurn } from '../src/vacation/mcp-chat-preview-edit.mjs';
 import { refreshSearchProgressFromTripThings, searchProgressForClient, searchProgressForVacationAppTrip, syncSearchProgressStage } from '../src/vacation/search-progress.mjs';
+import { tripItineraryItemCount } from '../src/vacation/owner-shell-trip.mjs';
 let vacationAppDatabase = null;
 
 export function useVacationAppDatabase(db) {
@@ -267,6 +268,7 @@ function vacationAppTripSummary(row, session = null) {
     || (metadata.intakeShare === true && row.id ? intakeShareSlug(row.id) : null);
   const role = row.role
     || (row.customer_id && session?.customer_id && String(row.customer_id) !== String(session.customer_id) ? 'collaborator' : 'owner');
+  const itineraryItemCount = tripItineraryItemCount(row);
   return {
     id: row.id,
     title: row.title || '',
@@ -279,6 +281,7 @@ function vacationAppTripSummary(row, session = null) {
     current: Boolean(row.current),
     publicUrl: url,
     shareToken: slug,
+    itineraryItemCount, itemCount: itineraryItemCount, hasItineraryItems: itineraryItemCount > 0, hasItems: itineraryItemCount > 0,
     intakeShare: metadata.intakeShare === true,
     intakeRule: metadata.intakeRule || '',
     intakeSpan: metadata.intakeSpan || '',
@@ -367,7 +370,7 @@ function welcomeFirstName(value) {
 }
 
 function tripHasVacationContent(trip) {
-  return Boolean(String(trip?.destination || '').trim() || trip?.startDate || trip?.endDate || trip?.start_date || trip?.end_date);
+  return tripItineraryItemCount(trip) > 0;
 }
 
 function tripWelcomeSiteUrl(trip) {
@@ -877,11 +880,12 @@ async function handleVacationApp(req, res, db, url) {
         return sendJson(res, 403, { ok: false, code: 'vacation_access_denied', error: 'You do not have access to this vacation.' });
       }
       const selected = pickVacationAppTrip(vacations, session, requestedTripId);
+      const readyUrl = tripHasVacationContent(selected) ? (selected?.publicUrl || '') : '';
       return sendJson(res, 200, {
         ok: true,
         publicUrl: selected?.publicUrl || '',
-        trip: selected ? { id: selected.id, publicUrl: selected.publicUrl || '' } : null,
-        searchProgress: await searchProgressForVacationAppTrip(db, selected),
+        trip: selected ? { id: selected.id, publicUrl: selected.publicUrl || '', itineraryItemCount: selected.itineraryItemCount, itemCount: selected.itemCount, hasItineraryItems: selected.hasItineraryItems, hasItems: selected.hasItems } : null,
+        searchProgress: await searchProgressForVacationAppTrip(db, selected ? { ...selected, publicUrl: readyUrl } : null),
       });
     }
     const requestedTripId = cleanText(url.searchParams.get('tripId') || url.searchParams.get('trip_id'), 80);
@@ -911,7 +915,7 @@ async function handleVacationApp(req, res, db, url) {
     let searchProgress = null;
     if (selected?.id) {
       await refreshSearchProgressFromTripThings(db, selected.id, { stage: 'searching' });
-      const synced = await syncSearchProgressStage(db, selected.id, { publicUrl: selected?.publicUrl || '' });
+      const synced = await syncSearchProgressStage(db, selected.id, { publicUrl: tripHasVacationContent(selected) ? (selected?.publicUrl || '') : '' });
       searchProgress = searchProgressForClient(synced);
     }
     const tripSiteUrl = tripHasVacationContent(selected) ? tripWelcomeSiteUrl(selected) : '';
@@ -1069,12 +1073,13 @@ async function handleVacationApp(req, res, db, url) {
       sessionE2eMs: queued.sessionE2eMs,
     });
     let searchProgress = null;
+    const latestTrip = queued?.vacation || selected;
     if (selected?.id) {
-      const synced = await boundedPostStep(() => syncSearchProgressStage(db, selected.id, { publicUrl: selected?.publicUrl || '' }), postStarted);
+      const synced = await boundedPostStep(() => syncSearchProgressStage(db, selected.id, { publicUrl: tripHasVacationContent(latestTrip) ? (latestTrip?.publicUrl || '') : '' }), postStarted);
       searchProgress = synced === POST_STEP_SKIPPED ? null : searchProgressForClient(synced);
     }
     return sendJson(res, vacationAppChatPostStatus(postStatus, queued), {
-      trip: selected,
+      trip: latestTrip,
       ...queued,
       searchProgress,
       serverTiming, ...openRouterTurnTelemetry(),

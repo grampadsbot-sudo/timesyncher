@@ -337,9 +337,27 @@
       chevron: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     };
     const MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024;
+    function tripItineraryItemCount(trip) {
+      if (!trip || typeof trip !== 'object') return 0;
+      const raw = trip.itineraryItemCount ?? trip.itinerary_item_count ?? trip.itemCount ?? trip.item_count ?? trip.thingCount ?? trip.thing_count;
+      if (raw !== undefined && raw !== null && raw !== '') {
+        const count = Number(raw);
+        if (Number.isFinite(count)) return Math.max(0, Math.trunc(count));
+      }
+      if (trip.hasItineraryItems === true || trip.has_itinerary_items === true || trip.hasItems === true || trip.has_items === true) {
+        return 1;
+      }
+      return 0;
+    }
+    function tripHasBuiltItinerary(trip) {
+      if (!trip) return false;
+      if (tripItineraryItemCount(trip) > 0) return true;
+      if (trip.id && trip.id === state.currentTripId && Array.isArray(state.things) && state.things.length > 0) return true;
+      return false;
+    }
     function realSiteUrl(url, trip) {
       const value = String(url || '').trim();
-      if (!value) return '';
+      if (!value || !tripHasBuiltItinerary(trip)) return '';
       try {
         const parsed = new URL(value, 'https://timesyncher.com');
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';

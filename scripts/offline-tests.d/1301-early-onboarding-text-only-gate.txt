@@ -1,0 +1,1 @@
+scripts/test_early_onboarding_text_only_gate_1301.mjs

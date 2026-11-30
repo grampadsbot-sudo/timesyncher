@@ -178,8 +178,13 @@ const db = createWelcomeDb(state);
   const shellTrip = {
     id: '01234567-89ab-4cde-8f01-23456789ab01',
     title: 'Orlando Theme Parks Family Trip',
+    destination: 'Orlando',
+    startDate: '2027-04-05',
+    endDate: '2027-04-09',
     shareToken: 'intake-0123456789ab',
     publicUrl: 'https://vacation-staging.timesyncher.com/shared/intake-0123456789ab/',
+    itineraryItemCount: 0,
+    hasItineraryItems: false,
   };
   await ensureOnboardingOpener(mintedSiteDb, mintedSession, shellTrip, {});
   assert.equal(mintedSiteState.welcomeTurns.length, 1);
