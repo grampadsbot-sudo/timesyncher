@@ -11,8 +11,28 @@ export { vkSearchBackend };
 
 export const VK_SEARCH_BOT_ID = 'aa90bc69-c4eb-4237-a2f9-bcd76cd14dce';
 export const VK_SEARCH_PROVIDER = 'vk-search';
+const DEFAULT_VK_SEARCH_WAKE_TIMEOUT_MS = 35_000;
+const MIN_VK_SEARCH_WAKE_TIMEOUT_MS = 5_000;
+const MAX_VK_SEARCH_WAKE_TIMEOUT_MS = 55_000;
 const censusDefault = fileURLToPath(new URL('../../scripts/fixtures/vk-search-census/results/', import.meta.url));
 const text = (value) => typeof value === 'string' ? value.trim() : '';
+
+export function vkSearchWakeTimeoutMs(env = process.env) {
+  const raw = env?.VK_SEARCH_WAKE_TIMEOUT_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_VK_SEARCH_WAKE_TIMEOUT_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return DEFAULT_VK_SEARCH_WAKE_TIMEOUT_MS;
+  return Math.min(MAX_VK_SEARCH_WAKE_TIMEOUT_MS, Math.max(MIN_VK_SEARCH_WAKE_TIMEOUT_MS, Math.round(parsed)));
+}
+
+export function vkSearchWakeHeaders(env = process.env, extra = {}) {
+  const headers = { 'content-type': 'application/json', ...extra };
+  const token = text(env?.VK_SEARCH_WAKE_TOKEN);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 const list = (value) => Array.isArray(value) ? value : [];
 function publicUrl(value) {
   try {
@@ -308,8 +328,9 @@ async function defaultVkSearchImpl(place, { env, fetchImpl, neonSearchImpl }) {
   }
   if (env.VK_SEARCH_WAKE_URL) {
     const response = await fetchImpl(env.VK_SEARCH_WAKE_URL, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ botId: VK_SEARCH_BOT_ID, place }), signal: AbortSignal.timeout(15000),
+      method: 'POST', headers: vkSearchWakeHeaders(env),
+      body: JSON.stringify({ botId: VK_SEARCH_BOT_ID, place }),
+      signal: AbortSignal.timeout(vkSearchWakeTimeoutMs(env)),
     });
     if (!response.ok) throw new Error(`vk_search_http_${response.status}`);
     return response.json();

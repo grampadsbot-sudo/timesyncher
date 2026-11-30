@@ -3,6 +3,8 @@ import {
   VK_SEARCH_PROVIDER,
   loadVkSearchCensusResult,
   vkSearchResultToDossier,
+  vkSearchWakeHeaders,
+  vkSearchWakeTimeoutMs,
 } from './dossier-vk-search.mjs';
 import { nominatimForwardSearch, nominatimReverseGeocode } from './place-search-geocode.mjs';
 import { distanceMeters } from './place-search-same-place.mjs';
@@ -347,9 +349,9 @@ async function fetchVkSearchPayload(placeRequest, { env = process.env, fetchImpl
   if (wakeUrl) {
     const response = await fetchImpl(wakeUrl, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers: vkSearchWakeHeaders(env, { accept: 'application/json' }),
       body: JSON.stringify({ botId: VK_SEARCH_BOT_ID, place: placeRequest }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(vkSearchWakeTimeoutMs(env)),
     });
     if (!response?.ok) {
       const err = new Error(`VK Search failed: HTTP ${Number(response?.status) || 0}`);
