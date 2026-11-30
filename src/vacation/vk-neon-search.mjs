@@ -6,9 +6,8 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export const VK_SEARCH_BACKEND_DEFAULT = 'grok';
-export const VK_SEARCH_BACKENDS = Object.freeze(['grok', 'neon']);
-export const VK_NEON_DEFAULT_MODEL = 'gemini-4-neon-high';
+const VK_SEARCH_BACKEND_DEFAULT = 'grok';
+const VK_SEARCH_BACKENDS = Object.freeze(['grok', 'neon']);
 const VK_NEON_TIMEOUT_MS = 180_000;
 
 export function vkSearchBackend(env = process.env) {
@@ -20,7 +19,7 @@ export function vkSearchBackend(env = process.env) {
   throw err;
 }
 
-export function resolveVkAgyBin(env = process.env) {
+function resolveVkAgyBin(env = process.env) {
   const explicit = String(env?.AGY_BIN || '').trim();
   if (explicit) return explicit;
   const home = env?.HOME || homedir();
@@ -28,36 +27,34 @@ export function resolveVkAgyBin(env = process.env) {
   return existsSync(local) ? local : 'agy';
 }
 
-export async function pickVkNeonModel(env = process.env, { execImpl = execFileAsync } = {}) {
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function pickVkNeonModel(env, execImpl) {
   const dispatchRoot = String(env?.TSV_DISPATCH_ROOT || join(env?.HOME || homedir(), 'tsv-dispatch')).trim();
   const script = [
     'import json, sys',
     `sys.path.insert(0, ${JSON.stringify(dispatchRoot)})`,
     'import lane_router',
-    'p = lane_router.pick("vk", "review")',
-    'print(json.dumps({"lane": getattr(p, "lane", None), "model": getattr(p, "model", None)}))',
+    'p = lane_router.pick("vk", "review", usable_slots={"gemini-ubuntu"}, log=False)',
+    'print(json.dumps({"model": p.model}))',
   ].join('\n');
-  try {
-    const { stdout } = await execImpl('python3', ['-c', script], {
-      env,
-      timeout: 15_000,
-      maxBuffer: 1024 * 1024,
-    });
-    const lines = String(stdout || '').trim().split('\n').filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      try {
-        const parsed = JSON.parse(lines[i]);
-        if (typeof parsed?.model === 'string' && /gemini/i.test(parsed.model)) {
-          return parsed.model.trim();
-        }
-      } catch {
-        // Ignore DECISION log lines printed by lane_router.
-      }
-    }
-  } catch {
-    // Fall back to default Neon model when lane_router is unavailable.
-  }
-  return VK_NEON_DEFAULT_MODEL;
+  const { stdout } = await execImpl('python3', ['-c', script], {
+    env,
+    timeout: 15_000,
+    maxBuffer: 1024 * 1024,
+  }).catch(() => {
+    throw new Error('Unable to run lane_router for VK Neon search');
+  });
+  const picked = parseJson(String(stdout || '').trim().split('\n').at(-1));
+  const model = typeof picked?.model === 'string' ? picked.model.trim() : '';
+  if (model.startsWith('gemini-')) return model;
+  throw new Error('lane_router did not select a Gemini model for VK Neon search');
 }
 
 function vkAgySettings() {
@@ -73,15 +70,11 @@ function vkAgySettings() {
 
 function extractAgyText(stdout) {
   const raw = String(stdout || '').trim();
-  try {
-    const env = JSON.parse(raw);
-    if (env && typeof env === 'object') {
-      for (const key of ['result', 'response', 'text', 'output', 'content']) {
-        if (typeof env[key] === 'string') return { text: env[key], model: typeof env.model === 'string' ? env.model : null };
-      }
+  const envelope = parseJson(raw);
+  if (envelope && typeof envelope === 'object') {
+    for (const key of ['result', 'response', 'text', 'output', 'content']) {
+      if (typeof envelope[key] === 'string') return { text: envelope[key], model: typeof envelope.model === 'string' ? envelope.model : null };
     }
-  } catch {
-    // Plain text fallback.
   }
   return { text: raw, model: null };
 }
@@ -95,15 +88,11 @@ function extractJsonObject(text) {
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(cleaned.slice(start, end + 1));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  const parsed = parseJson(cleaned.slice(start, end + 1));
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
 }
 
-export function buildVkNeonSearchPrompt(place, { mode = 'dossier', now = new Date() } = {}) {
+function buildVkNeonSearchPrompt(place, { mode = 'dossier', now = new Date() } = {}) {
   const iso = (now instanceof Date ? now : new Date(now)).toISOString();
   const shape = mode === 'identity'
     ? {
@@ -114,8 +103,8 @@ export function buildVkNeonSearchPrompt(place, { mode = 'dossier', now = new Dat
             address: 'Full street address, city, state',
             url: 'https://official-or-listing.example',
             website: 'https://official.example',
-            lat: 28.5383,
-            lng: -81.3792,
+            lat: null,
+            lng: null,
             rating: 4.5,
             reviewCount: 250,
             fetchedAt: iso,
@@ -158,6 +147,7 @@ export function buildVkNeonSearchPrompt(place, { mode = 'dossier', now = new Dat
     'You are the VK travel place search backend (Neon).',
     'Use your web search and read_url tools to verify public facts for this place.',
     'Do not run shell commands or write files. Never invent URLs, addresses, coordinates, ratings, or review counts.',
+    ...(mode === 'identity' ? ['Use coordinates from the search result or from the place request for the same place. If unavailable, return null for both.'] : []),
     `Place request: ${JSON.stringify(place || {})}`,
     `Current UTC time: ${iso}`,
     'Reply with ONLY one raw JSON object (no markdown fences, no commentary) in the exact VK Grok Search response shape:',
@@ -166,7 +156,7 @@ export function buildVkNeonSearchPrompt(place, { mode = 'dossier', now = new Dat
 }
 
 export async function runVkNeonSearch(place, { env = process.env, execImpl = execFileAsync, timeoutMs = VK_NEON_TIMEOUT_MS, mode = 'dossier', now = new Date() } = {}) {
-  const model = await pickVkNeonModel(env, { execImpl });
+  const model = await pickVkNeonModel(env, execImpl);
   const agyBin = resolveVkAgyBin(env);
   const prompt = buildVkNeonSearchPrompt(place, { mode, now });
   const args = [
