@@ -25,5 +25,12 @@ export async function recordStoppedPlay({ played, origin, shareToken, sessionTok
     storagePath: played?.storagePath || '',
     harnessOk: false,
   });
-  return { screens, artifactReport };
+  const hits = screens.hits || [];
+  const screenFields = {
+    screensOk: screens.ok === true,
+    screensDetail: screens.error || '',
+    chromeOk: screens.ok === true && hits.length === 0,
+    chromeDetail: hits.join(',') || screens.error || '',
+  };
+  return { screens, artifactReport, screenFields };
 }

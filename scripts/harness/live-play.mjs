@@ -1,8 +1,8 @@
 import { isPlanningErrorReply } from '../../src/vacation/chat-plan-persist.mjs';
 import { classifyAppFailure, isSpendLimitReason, redactUrls, spendLimitDetail } from './backends.mjs';
 import { personaSeed, speakCustomer, tripSurvey } from './customer-live.mjs';
-import { hostIsBanned } from './fetch-guard.mjs';
-import { redactExchangeBody } from './redact.mjs';
+import { liveTurnRequest } from './live-turn-request.mjs';
+import { redactExchangeBody, redactText } from './redact.mjs';
 import { historyWindowFull, latestStoredAppTurn, ruledReplyCount, storedAppTurnChanged } from './app-history.mjs';
 
 export const PLANNING_FALLBACK_ABORT_LIMIT = 3;
@@ -32,15 +32,6 @@ function appUrl(origin, token, tripId, method) {
   url.searchParams.set('session', token);
   if (method !== 'POST' && tripId) url.searchParams.set('tripId', tripId);
   return url;
-}
-
-async function readJson(response) {
-  const text = await response.text();
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    return { ok: false, error: 'unreadable response', status: response.status };
-  }
 }
 
 export function buildTurnPayload(turn, tripId) {
@@ -156,44 +147,12 @@ function initialOpenerTurns(body) {
     .filter((turn) => Boolean(turn.text));
 }
 
-export async function playCustomerTurns(story, { origin, token, tripId, fetchImpl, hosts, waitMs = 0, secrets = [], liveCustomer = false, customerAsk = null, customerLanes = null, maxTurns = 0, probeDelaysMs = null, sleepImpl = null, afterCustomerTurn = null, onTrip = null }) {
+export async function playCustomerTurns(story, { origin, token, tripId, fetchImpl, hosts, waitMs = 0, secrets = [], liveCustomer = false, customerAsk = null, customerLanes = null, maxTurns = 0, probeDelaysMs = null, sleepImpl = null, afterCustomerTurn = null, onTrip = null, continueOnTurnFailure = false }) {
   const probeDelays = storedTurnProbeDelays(probeDelaysMs);
   const sleep = typeof sleepImpl === 'function' ? sleepImpl : (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-  const allowed = new URL(origin).origin;
-  let webAccessToken = '';
-  const rememberWebAccess = (response) => {
-    const headers = response?.headers;
-    if (!headers) return;
-    const listed = typeof headers.getSetCookie === 'function'
-      ? headers.getSetCookie()
-      : [headers.get('set-cookie')].filter(Boolean);
-    for (const raw of listed) {
-      const match = String(raw || '').match(/ts_vacation_web_access=([^;]+)/i);
-      if (!match) continue;
-      const value = decodeURIComponent(match[1]);
-      if (!value) continue;
-      webAccessToken = value;
-      if (Array.isArray(secrets) && !secrets.includes(value)) secrets.push(value);
-    }
-  };
-  const send = async (url, body) => {
-    const href = String(url);
-    if (hostIsBanned(href, hosts) || new URL(href).origin !== allowed) throw new Error('refused: harness fetch left staging');
-    const started = Date.now();
-    const headers = { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) };
-    if (webAccessToken) {
-      headers.cookie = `ts_vacation_web_access=${encodeURIComponent(webAccessToken)}`;
-      headers['x-timesyncher-web-access-token'] = webAccessToken;
-    }
-    const response = await fetchImpl(href, {
-      method: body ? 'POST' : 'GET',
-      headers,
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(180000),
-    });
-    rememberWebAccess(response);
-    return { status: response.status, body: await readJson(response), wall_ms: Date.now() - started };
-  };
+  const { allowed, send, sendTurn, webAccessToken } = liveTurnRequest({
+    origin, fetchImpl, hosts, secrets, continueOnTurnFailure,
+  });
   const versionUrl = new URL('/api/version', allowed);
   const start = await send(versionUrl);
   const liveShaStart = String(start.body?.sha || '');
@@ -201,6 +160,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
   let consecutiveFallbacks = 0;
   const fallbackSummary = () => ({ count: planningFallbackTurns.length, turns: [...planningFallbackTurns] });
   const rescuedTurns = [];
+  const flaggedTurns = [];
   const rescuedSummary = () => ({
     count: rescuedTurns.length,
     turns: rescuedTurns.map((row) => row.n),
@@ -208,7 +168,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     details: rescuedTurns.map((row) => ({ ...row })),
   });
   const finish = async (reason, extra) => {
-    const end = await send(versionUrl);
+    const end = await sendTurn(versionUrl);
     const turns = extra.customerTurns || [];
     return {
       reason,
@@ -222,8 +182,9 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       shareToken: extra.shareToken || '',
       detail: extra.detail || reason,
       exchange: extra.exchange || null,
-      webAccessCookie: Boolean(webAccessToken),
+      webAccessCookie: Boolean(webAccessToken()),
       customerTurns: turns,
+      flaggedTurns,
       customerTurnCount: turns.filter((turn) => turn.role === 'customer').length,
       pricingReactionCaptured: pricingReactionCaptured(turns),
       planningFallbacks: fallbackSummary(),
@@ -254,8 +215,14 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
   const timings = [];
   const persona = personaSeed(story);
   const customerTurns = [];
+  let captureNumber = 0;
   let lastReply = openerTurns.at(-1)?.text || '';
   let travelSummary = opened.body?.travelSummary ?? null;
+  const captureTurn = async (index, turn) => {
+    if (!afterCustomerTurn) return;
+    const n = continueOnTurnFailure ? ++captureNumber : index + 1;
+    if (n <= 5) await afterCustomerTurn({ tripId: currentTrip, turn: n, text: turn.text, webAccessToken: webAccessToken() });
+  };
   const limit = liveCustomer ? Math.max(1, Number(maxTurns) || persona.goals.length || 4) : story.turns.length;
   for (let index = 0; index < limit; index += 1) {
     let turn = story.turns[index];
@@ -265,13 +232,32 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     if (liveCustomer) {
       const priorForModel = [...openerTurns, ...customerTurns];
       const customerStarted = Date.now();
-      const spoken = await speakCustomer({ persona, appReply: lastReply, index, transcript: priorForModel, travelSummary, ask: customerAsk, order: customerLanes });
+      let spoken;
+      try {
+        spoken = await speakCustomer({ persona, appReply: lastReply, index, transcript: priorForModel, travelSummary, ask: customerAsk, order: customerLanes });
+      } catch (error) {
+        if (!continueOnTurnFailure || String(error?.message).startsWith('refused:')) throw error;
+        return finish('customer-line-unavailable', { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, customerTurns });
+      }
       customerMs = Date.now() - customerStarted;
       customerCost = spoken.cost;
       customerModel = spoken.model;
       turn = { speaker: persona.name, modality: 'text', text: spoken.text, odd: spoken.kind !== 'goal' };
       customerTurns.push({ role: 'customer', text: spoken.text, model: customerModel, cost: customerCost, odd: turn.odd === true });
     }
+    const flagTurn = (reason, response) => {
+      const detail = String(response?.body?.error || '');
+      const safeCode = (value) => /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(value)
+        && !exchangeSecrets.includes(value) && redactText(value, exchangeSecrets) === value;
+      flaggedTurns.push({
+        n: index + 1,
+        text: turn.text,
+        reason: safeCode(reason) ? reason : 'turn-request-failed',
+        code: safeCode(detail) ? detail : '',
+        httpStatus: response?.status || null,
+      });
+      consecutiveFallbacks = 0;
+    };
     const turnStarted = Date.now();
     const timeline = [];
     const note = (kind, sent) => {
@@ -284,13 +270,14 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       });
     };
     endpoint = appUrl(allowed, token, currentTrip, 'POST');
-    const draft = await send(endpoint, buildTurnPayload(turn, currentTrip));
+    const draft = await sendTurn(endpoint, buildTurnPayload(turn, currentTrip));
     note('post', draft);
-    const final = draft.body?.status === 'interim' ? await send(endpoint, { action: 'finish-rewrite', tripId: currentTrip }) : draft;
+    const final = draft.body?.status === 'interim' ? await sendTurn(endpoint, { action: 'finish-rewrite', tripId: currentTrip }) : draft;
     if (final !== draft) note('finish-rewrite', final);
-    const failure = turnFailure(final.status, final.body) || turnFailure(draft.status, draft.body);
+    const finalFailure = turnFailure(final.status, final.body);
+    const failure = finalFailure || turnFailure(draft.status, draft.body);
     timings.push({ n: index + 1, customer_ms: customerMs, wall_ms: draft.wall_ms + (final === draft ? 0 : final.wall_ms), http_status: final.status });
-    const failedSent = final.body?.ok === false || final.status >= 400 ? final : draft;
+    const failedSent = finalFailure ? final : draft;
     const exchangeSecrets = [...secrets, token, shareToken];
     const exchange = {
       post_status: failedSent.status,
@@ -312,7 +299,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
         let storedReplyGrew = false;
         for (let attempt = 0; attempt < probeDelays.length; attempt += 1) {
           if (probeDelays[attempt] > 0) await sleep(probeDelays[attempt]);
-          probe = await send(appUrl(allowed, token, currentTrip, 'GET'));
+          probe = await sendTurn(appUrl(allowed, token, currentTrip, 'GET'));
           probeCount = ruledReplyCount(probe.body) ?? 0;
           storedApp = latestStoredAppTurn(probe.body);
           storedReplyGrew = Boolean(storedApp?.text) && (
@@ -354,13 +341,11 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
           travelSummary = probe.body?.travelSummary ?? draft.body?.travelSummary ?? travelSummary;
           const isFallback = isPlanningFallbackTurn(storedApp.text, storedApp);
           customerTurns.push({ role: 'app', text: storedApp.text, model: storedApp.model, cost: storedApp.cost, planningFallback: isFallback });
-          if (afterCustomerTurn && index < 5) {
-            await afterCustomerTurn({ tripId: currentTrip, turn: index + 1, text: turn.text, webAccessToken });
-          }
+          await captureTurn(index, turn);
           if (isFallback) {
             planningFallbackTurns.push(storedApp.turnIndex || (index + 1));
             consecutiveFallbacks += 1;
-            if (consecutiveFallbacks >= PLANNING_FALLBACK_ABORT_LIMIT) {
+            if (!continueOnTurnFailure && consecutiveFallbacks >= PLANNING_FALLBACK_ABORT_LIMIT) {
               return finish('planning-fallback-x3', { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: '3 consecutive planning fallback replies', customerTurns });
             }
           } else {
@@ -375,6 +360,10 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
         const wallBody = classifyAppFailure(final.status, final.body) ? final.body : draft.body;
         return finish(failure, { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: spendLimitDetail(failure, wallBody), exchange: redactExchangeUrls(exchange), customerTurns });
       }
+      if (continueOnTurnFailure) {
+        flagTurn(failure, failedSent);
+        continue;
+      }
       const failedExchange = failedSent.status === 502 ? redactExchangeUrls(exchange)
         : failure === 'turn-not-stored' || failure === 'first-intake-reply-flagged' ? exchange : null;
       return finish(failure, { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: final.body?.error || draft.body?.error || failure, exchange: failedExchange, customerTurns });
@@ -388,7 +377,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       const deadline = Date.now() + waitMs;
       while (!reply && Date.now() < deadline) {
         await new Promise((resolve) => { setTimeout(resolve, 250); });
-        const history = await send(appUrl(allowed, token, currentTrip, 'GET'));
+        const history = await sendTurn(appUrl(allowed, token, currentTrip, 'GET'));
         note('poll', history);
         reply = replyText(history.body);
         const polled = ruledReplyCount(history.body);
@@ -398,12 +387,13 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
         items = Math.max(items, itineraryCount(history.body));
       }
     }
-    const history = await send(appUrl(allowed, token, currentTrip, 'GET'));
+    const history = await sendTurn(appUrl(allowed, token, currentTrip, 'GET'));
     const ruled = ruledReplyCount(history.body);
     const count = ruled == null ? storedTurns(history.body) : ruled;
     items = Math.max(items, itineraryCount(final.body), itineraryCount(draft.body), itineraryCount(history.body));
     shareToken = tripFields(history.body).shareToken || shareToken;
     selectTrip(tripFields(history.body).tripId);
+    const priorReply = lastReply;
     lastReply = reply || lastReply;
     travelSummary = final.body?.travelSummary ?? history.body?.travelSummary ?? draft.body?.travelSummary ?? travelSummary;
     const replyBody = final.body?.reply ? final.body : draft.body;
@@ -411,6 +401,13 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     customerTurns.push({ role: 'app', text: reply, model: stamp.modelId || stamp.responseModel, cost: final.body?.cost || draft.body?.cost || null, planningFallback: isFallback });
     const upsell = isScriptedProductReply(reply);
     if (reply && !stamp.modelId && !stamp.responseModel && !upsell && !isFallback) {
+      if (continueOnTurnFailure) {
+        flagTurn('reply-not-from-rules', final);
+        seen = Math.max(seen, count);
+        seenRuledApp = latestStoredAppTurn(history.body, { ruledOnly: true }) || seenRuledApp;
+        seenApp = latestStoredAppTurn(history.body) || seenApp;
+        continue;
+      }
       return finish('reply-not-from-rules', { timings, storedTurns: count, itineraryCount: items, tripId: currentTrip, shareToken, detail: 'scripted line reply had no modelId from vacation-app-reply-rules', customerTurns });
     }
     const windowFull = historyWindowFull(history.body);
@@ -419,6 +416,12 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     const storedGrew = identityStored || (!windowFull && countGrew);
     if (!reply || !storedGrew) {
       if (!reply || (!upsell && !isFallback)) {
+        if (continueOnTurnFailure) {
+          customerTurns.pop();
+          lastReply = priorReply;
+          flagTurn('reply-not-stored', final);
+          continue;
+        }
         return finish('reply-not-stored', { timings, storedTurns: windowFull ? seen : count, itineraryCount: items, tripId: currentTrip, shareToken, detail: 'scripted line produced no stored reply', customerTurns });
       }
     } else {
@@ -426,14 +429,12 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     }
     seenRuledApp = latestStoredAppTurn(history.body, { ruledOnly: true }) || seenRuledApp;
     seenApp = latestStoredAppTurn(history.body) || seenApp;
-    if (afterCustomerTurn && index < 5) {
-      await afterCustomerTurn({ tripId: currentTrip, turn: index + 1, text: turn.text, webAccessToken });
-    }
+    await captureTurn(index, turn);
     if (isFallback) {
       const fallbackTurnIndex = Number(replyBody?.appTurnIndex || latestStoredAppTurn(history.body)?.turnIndex) || (index + 1);
       planningFallbackTurns.push(fallbackTurnIndex);
       consecutiveFallbacks += 1;
-      if (consecutiveFallbacks >= PLANNING_FALLBACK_ABORT_LIMIT) {
+      if (!continueOnTurnFailure && consecutiveFallbacks >= PLANNING_FALLBACK_ABORT_LIMIT) {
         return finish('planning-fallback-x3', { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, detail: '3 consecutive planning fallback replies', customerTurns });
       }
     } else {
@@ -442,7 +443,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     const reached = chatGoalsReached({ itineraryCount: items, customerTurns, index, maxTurns: limit });
     if (liveCustomer && reached.done && (!afterCustomerTurn || index + 1 >= 5)) break;
   }
-  if (liveCustomer && items === 0) {
+  if (!continueOnTurnFailure && liveCustomer && items === 0) {
     const confirm = {
       speaker: persona.name,
       modality: 'text',
@@ -464,7 +465,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       items = Math.max(items, itineraryCount(history.body), itineraryCount(final.body), itineraryCount(draft.body));
     }
   }
-  const end = await send(versionUrl);
+  const end = await sendTurn(versionUrl);
   const customerTurnCount = customerTurns.filter((turn) => turn.role === 'customer').length;
   return {
     reason: '',
@@ -479,9 +480,10 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     detail: '',
     exchange: null,
     customerTurns,
+    flaggedTurns,
     survey: liveCustomer ? tripSurvey(persona, customerTurns) : null,
     qaRating: 'slot',
-    webAccessCookie: Boolean(webAccessToken),
+    webAccessCookie: Boolean(webAccessToken()),
     customerTurnCount,
     pricingReactionCaptured: pricingReactionCaptured(customerTurns),
     planningFallbacks: fallbackSummary(),

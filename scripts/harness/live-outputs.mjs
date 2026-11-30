@@ -159,8 +159,33 @@ export async function renderDialog({
   };
 }
 
+export function stampLivePdf(doc, played) {
+  if (played?.flaggedTurns?.length) {
+    const unmatched = played.flaggedTurns.filter(({ reason }) => reason !== 'reply-not-from-rules');
+    const turns = (doc?.turns || []).filter((turn, index, stored) => {
+      if (turn.role !== 'customer' || stored[index + 1]?.role === 'app') return true;
+      const match = unmatched.findIndex((flag) => flag.text === turn.text);
+      if (match < 0) return true;
+      unmatched.splice(match, 1);
+      return false;
+    });
+    doc = { live: true, capture: 'live-vacation-app', ...doc, turns, flaggedTurns: played.flaggedTurns };
+  }
+  if (!doc || !Array.isArray(doc.turns)) return doc;
+  const last = [...doc.turns].reverse().find((turn) => turn.role === 'app');
+  if (!last) return doc;
+  last.qaRating = played?.qaRating || 'slot';
+  last.survey = played?.survey || null;
+  const appCosts = (played?.customerTurns || []).filter((turn) => turn.role === 'app').map((turn) => turn.cost).filter(Boolean);
+  const customerCosts = (played?.customerTurns || []).filter((turn) => turn.role === 'customer').map((turn) => turn.cost).filter(Boolean);
+  last.appCost = appCosts.length ? appCosts : 'none';
+  last.customerCost = customerCosts.length ? customerCosts : 'none';
+  return doc;
+}
+
 export function renderStoredDialog({ transcript, outDir, secrets, failed }) {
-  if (transcript?.live !== true || transcript.capture !== 'live-vacation-app' || !transcript.turns?.length) return null;
+  if (transcript?.live !== true || transcript.capture !== 'live-vacation-app'
+    || (!transcript.turns?.length && !transcript.flaggedTurns?.length)) return null;
   const clean = (value) => redactUrls(redactText(value, secrets));
   const lines = [
     failed ? 'Run stopped early. This PDF shows the stored conversation.' : 'Stored conversation. The Dialog verification checks did not pass.',
@@ -172,6 +197,9 @@ export function renderStoredDialog({ transcript, outDir, secrets, failed }) {
       const details = [model, measured ? `USD ${cost.dollars}` : ''].filter(Boolean);
       return clean(`Turn ${turn.turnIndex} ${speaker}${details.length ? ` (${details.join(', ')})` : ''}\n${turn.text}`);
     }),
+    ...(transcript.flaggedTurns || []).map((turn) => clean(
+      `Customer line ${turn.n} FLAG: ${turn.reason}${turn.code ? ` (${turn.code})` : ''}\n${turn.text}`,
+    )),
   ];
   const out = path.join(outDir, 'dialog.pdf');
   fs.writeFileSync(out, renderMinimalTextPdf({ title: 'Vacay Keepsake Dialog', lines }));

@@ -44,6 +44,9 @@ export function writeOutcomes(outDir, payload) {
       ...(payload?.exchange?.post_status === 502 ? { turn_http: payload.exchange } : {}),
       planningFallbacks: { count: Number(rawFallbacks.count) || fallbackTurns.length, turns: fallbackTurns },
       rescuedTimeouts: rescuedTimeoutsSummary(payload?.rescuedTimeouts),
+      ...(payload?.flaggedTurns?.length ? {
+        flaggedTurns: payload.flaggedTurns.map(({ n, reason, code, httpStatus }) => ({ n, reason, code, httpStatus })),
+      } : {}),
       costs,
       costUsd,
       ...(payload.adminArtifacts ? { adminArtifacts: payload.adminArtifacts } : {}),
