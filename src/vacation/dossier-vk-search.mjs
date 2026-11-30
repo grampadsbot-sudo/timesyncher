@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { parseReviewStars, resolveDossierReviewRatings } from './dossier-review-ratings.mjs';
 import { claimTextSupportedByPage, claimTextWasRejected, claimTextVerdictEligible } from './dossier-claim-support.mjs';
 import { stripIntakePresentationFragments } from './dossier-intake-presentation-strip.mjs';
+import { runVkNeonSearch, vkSearchBackend } from './vk-neon-search.mjs';
+
+export { vkSearchBackend };
 
 export const VK_SEARCH_BOT_ID = 'aa90bc69-c4eb-4237-a2f9-bcd76cd14dce';
 export const VK_SEARCH_PROVIDER = 'vk-search';
@@ -299,7 +302,10 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
   return resolveDossierReviewRatings(dossier);
 }
 
-async function defaultVkSearchImpl(place, { env, fetchImpl }) {
+async function defaultVkSearchImpl(place, { env, fetchImpl, neonSearchImpl }) {
+  if (vkSearchBackend(env) === 'neon') {
+    return (neonSearchImpl || runVkNeonSearch)(place, { env, mode: 'dossier' });
+  }
   if (env.VK_SEARCH_WAKE_URL) {
     const response = await fetchImpl(env.VK_SEARCH_WAKE_URL, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -312,9 +318,9 @@ async function defaultVkSearchImpl(place, { env, fetchImpl }) {
     || { provider: VK_SEARCH_PROVIDER, sources: [], voicePass: { claimSupportOk: false } };
 }
 
-export async function gatherVkSearchEvidence(place, { vkSearchImpl, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export async function gatherVkSearchEvidence(place, { vkSearchImpl, neonSearchImpl, env = process.env, fetchImpl = globalThis.fetch } = {}) {
   try {
-    const result = await (vkSearchImpl || defaultVkSearchImpl)(place, { env, fetchImpl });
+    const result = await (vkSearchImpl || defaultVkSearchImpl)(place, { env, fetchImpl, neonSearchImpl });
     return vkSearchResultToDossier(result || {}, place);
   } catch (error) {
     const dossier = vkSearchResultToDossier({}, place);
