@@ -164,6 +164,7 @@ export async function produceTripStateLiveReply({
   env = process.env,
   rules = null,
   understanding = null,
+  postIntake = false,
 } = {}) {
   if (!trip?.id || !tripStateActionsEnabled({ env, trip })) return null;
   if (!tripStateRevision) return { reply: null, rules, reason: 'trip_state_revision_unavailable' };
@@ -193,6 +194,7 @@ export async function produceTripStateLiveReply({
     stage: 'vacation_conversation',
     screen: 'vacation-app',
     env,
+    postIntake: postIntake === true,
     tripStateContext,
     tripStateMode: 'plan',
     purpose: 'reply_draft',
@@ -215,6 +217,7 @@ export async function produceTripStateLiveReply({
       stage: 'vacation_conversation',
       screen: 'vacation-app',
       env,
+      postIntake: postIntake === true,
       tripStateContext,
       tripStateMode: 'write',
       purpose: 'reply_draft',
@@ -304,6 +307,7 @@ export async function produceTripStateLiveReply({
     qualityJevMs: draftQualityMs,
     tripStateContext,
     savedTripLog,
+    postIntake: postIntake === true,
     interimReply: { text: null, model: null, ms: null },
   };
   const finished = await finishTripStateRewrite({ pending, env, rules });
@@ -328,6 +332,7 @@ async function tryTripStateRewrite({ pending, env, rules, draft, quality, failur
     env,
     forceModel: pending?.draftModel || '',
     purpose: 'reply_rewrite',
+    postIntake: pending?.postIntake === true,
     tripStateContext,
     tripStateMode: 'rewrite',
     systemExtra: request.systemExtra,
