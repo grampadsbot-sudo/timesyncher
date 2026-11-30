@@ -640,7 +640,7 @@ export function liveV7Pack(doc, shape) {
     roster: assertRosterRoleBlock(doc),
     beats: [...new Set(generated.flatMap((turn) => (Array.isArray(turn.beats) ? turn.beats : [])))].join(', ') || '(none stored)',
     judge: `response_ready=${responseReady} · needs_repair=${needsRepair > 0}. scores: mean ${meanQuality} on the Jev labeled scale (raw + 1). Jev scored every generated reply.`,
-    turns: (doc.turns || []).map((turn) => {
+    turns: [...(doc.turns || []).map((turn) => {
       const app = turn.role === 'app';
       const generatedTurn = app && turn.jev?.jevRan === true;
       const beat = Array.isArray(turn.beats) && turn.beats.length ? turn.beats.join(',') : (generatedTurn ? 'live' : 'open');
@@ -671,7 +671,12 @@ export function liveV7Pack(doc, shape) {
           maxTokens, backend: String(turn.backend || turn.model?.backend || '').trim(),
         }) : '',
       };
-    }),
+    }), ...(doc.flaggedTurns || []).map((turn) => ({
+      label: `CUSTOMER LINE ${turn.n} FLAG`,
+      meta: `${turn.reason}${turn.code ? ` (${turn.code})` : ''}${turn.httpStatus ? ` · HTTP ${turn.httpStatus}` : ''}`,
+      app: false,
+      text: String(turn.text || ''),
+    }))],
   }, doc.ssrSummary || doc.ssr || null);
 }
 

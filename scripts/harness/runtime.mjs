@@ -6,7 +6,7 @@ import { acceptAndConfirmEula } from './eula-accept.mjs';
 import { provisionThrowaway } from './live-provision.mjs';
 import { customerAskFromEnv } from './customer-live.mjs';
 import { playCustomerTurns } from './live-play.mjs';
-import { attachMedia, captureScreens, collaboratorStepFailure, fetchKeepsake, renderDialog, renderStoredDialog, runSteps, writeVideoCheck } from './live-outputs.mjs';
+import { attachMedia, captureScreens, collaboratorStepFailure, fetchKeepsake, renderDialog, renderStoredDialog, runSteps, stampLivePdf, writeVideoCheck } from './live-outputs.mjs';
 import { captureOnboardingPdf, rebuildCustomerPdf } from './onboarding-capture.mjs';
 import { redactText, shortHash } from './redact.mjs';
 import { redactUrls } from './backends.mjs';
@@ -25,19 +25,6 @@ import { finishArtifactReport, liveFinishReason, writeFinishArtifacts } from './
 import { recordStoppedPlay } from './stopped-play.mjs';
 
 export { writeOutcomes } from './outcomes.mjs';
-
-function stampLivePdf(doc, played) {
-  if (!doc || !Array.isArray(doc.turns)) return doc;
-  const last = [...doc.turns].reverse().find((turn) => turn.role === 'app');
-  if (!last) return doc;
-  last.qaRating = played?.qaRating || 'slot';
-  last.survey = played?.survey || null;
-  const appCosts = (played?.customerTurns || []).filter((turn) => turn.role === 'app').map((turn) => turn.cost).filter(Boolean);
-  const customerCosts = (played?.customerTurns || []).filter((turn) => turn.role === 'customer').map((turn) => turn.cost).filter(Boolean);
-  last.appCost = appCosts.length ? appCosts : 'none';
-  last.customerCost = customerCosts.length ? customerCosts : 'none';
-  return doc;
-}
 
 function appEndpoint(origin, token, tripId) {
   const url = new URL('/api/vacation-itinerary', origin);
@@ -121,7 +108,8 @@ export async function playWithAdminArtifacts({ origin, token, tripId, outDir, se
   }
   const storedTranscript = await loadTranscript();
   writeRedactedLiveTranscript(outDir, storedTranscript, secrets);
-  const transcript = played.reason ? stampUnstoredExchange(storedTranscript, played.exchange) : stampLivePdf(storedTranscript, played);
+  let transcript = played.reason ? stampUnstoredExchange(storedTranscript, played.exchange) : storedTranscript;
+  if (!played.reason || played.flaggedTurns?.length) transcript = stampLivePdf(transcript, played);
   let dialog = { ok: false, detail: 'no stored turns', pdfText: '' };
   if (transcript?.turns?.length) {
     try {
@@ -273,6 +261,7 @@ export function liveOptions(env = process.env) {
           onTrip: rememberTrip,
           afterCustomerTurn,
           liveCustomer,
+          continueOnTurnFailure: options.continueOnTurnFailure === true,
           customerAsk: customerAskFromEnv(ready, bannedHosts),
           maxTurns: maxTurnsForStory(story, ready.VK_TEST_MAX_TURNS != null ? ready : process.env),
         }),
@@ -341,8 +330,7 @@ export function liveOptions(env = process.env) {
           customerTurnCount: played.customerTurnCount || 0,
           hitTurnCap: played.hitTurnCap === true,
           reason: played.reason,
-          screensOk: stopped.screens.ok === true,
-          screensDetail: stopped.screens.error || '',
+          ...stopped.screenFields,
         };
       }
       const qa = played.qaRating && played.qaRating !== 'slot' ? played.qaRating : null;
@@ -373,6 +361,10 @@ export function liveOptions(env = process.env) {
         const outDialog = ssrRecord ? await renderLiveDialogWithSsr(ssrRecord) : dialog;
         const outTranscript = transcriptForScorecard(outDialog.transcript, transcript);
         const video = await writeVideoCheck({ origin, attachment: { ok: false, detail: 'no-thing-after-chat', bindings: [] }, fetchImpl, outDir: options.outDir });
+        const stopped = options.continueOnTurnFailure
+          ? await recordStoppedPlay({ played, origin, shareToken, sessionToken: created.token, outDir: options.outDir,
+            dialogOk: outDialog.ok, adminDialogPdf: adminArtifacts.dialogPdf })
+          : null;
         return {
           ...base,
           tripId,
@@ -389,6 +381,7 @@ export function liveOptions(env = process.env) {
           customerTurnCount: played.customerTurnCount || 0,
           hitTurnCap: played.hitTurnCap === true,
           keepsakeOk: false,
+          ...stopped?.screenFields,
           ...onboardingFields(),
         };
       }
