@@ -1329,11 +1329,11 @@ export async function produceLiveAppReply({
   const vkBotReply = trip?.id && tripStateActionsEnabled({ env, trip }) ? null : await routeVkBotMcpReply({ customerTurn, session, priorTurns, tripTitle, env });
   if (vkBotReply) return requireReplyQuality(vkBotReply, { customerTurn, tripContext: { travelSummary }, env });
   const rules = await loadVacationAppReplyRules(env);
-  const tripStateResult = await produceTripStateLiveReply({ trip, tripStateRevision, tripStateActions, tripStateActionContext, tripStateStore, customerTurn, session, env, rules, understanding }); if (tripStateResult) return tripStateResult;
   const history = Array.isArray(priorTurns) ? priorTurns : [];
-  const memory = memoryTurns(history);
   const intakeTurn = { text: customerTurn, intake: intake === true };
   const postIntake = firstMarkedIntake(intakeTurn, history);
+  const tripStateResult = await produceTripStateLiveReply({ trip, tripStateRevision, tripStateActions, tripStateActionContext, tripStateStore, customerTurn, session, env, rules, understanding, postIntake }); if (tripStateResult) return tripStateResult;
+  const memory = memoryTurns(history);
   if (postIntake) return produceFirstIntakeReply({ customerTurn, session, tripTitle, env, rules, wantedThings, roster, extractedDestination, savedStart, savedEnd, turnActionResults, understanding, travelSummary, ...(loadOwnerPlan ? { loadOwnerPlan } : {}) });
   let intent = emptyIntent();
   try {

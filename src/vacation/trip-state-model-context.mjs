@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { HOUSEHOLD_PLAN_YEAR_LINE } from './household-plan-year-copy.mjs';
+import { canonicalCollaboratorAccessFacts } from './reply-access-plan-context.mjs';
 import { assertTripState } from './trip-state-projector.mjs';
 import { enabledTripStateTools } from './trip-state-tool-schemas.mjs';
 import { openRouterCachedSystemPart } from '../../scripts/openrouter-tier-provider.mjs';
@@ -32,6 +34,17 @@ export const TRIP_STATE_REWRITE_INSTRUCTION = [
 export const TRIP_STATE_PROACTIVE_PLAN_INSTRUCTION = [
   'A first-pass itinerary was just laid out in last_actions with proposed times.',
   'In your own words, let the customer know you took a shot at laying out the days and that she can change any item, day, or time.',
+].join(' ');
+
+const POST_INTAKE_ACCESS = canonicalCollaboratorAccessFacts();
+
+export const TRIP_STATE_POST_INTAKE_INSTRUCTION = [
+  'This is the first reply right after the customer finished intake.',
+  'In your own words, confirm you are building their itinerary using the phrase "building your itinerary" or "building the itinerary", and share these collaborator and plan facts without claiming any invite was sent:',
+  POST_INTAKE_ACCESS.view_access,
+  POST_INTAKE_ACCESS.edit_access,
+  HOUSEHOLD_PLAN_YEAR_LINE,
+  `Include the exact phrases "view access", "edit access", "email invite", and "${HOUSEHOLD_PLAN_YEAR_LINE}".`,
 ].join(' ');
 
 export function hasProactiveFirstPassAction(state) {
@@ -285,9 +298,10 @@ export function pinTripStateContext(revisionOrState, options = {}) {
   };
 }
 
-export function buildTripStateChatCall({ tripStateContext, customerTurn, mode = 'write', systemExtra = '' }) {
+export function buildTripStateChatCall({ tripStateContext, customerTurn, mode = 'write', systemExtra = '', postIntake = false }) {
   const extraParts = [];
   if (mode === 'rewrite') extraParts.push(TRIP_STATE_REWRITE_INSTRUCTION);
+  if (postIntake === true) extraParts.push(TRIP_STATE_POST_INTAKE_INSTRUCTION);
   if (hasProactiveFirstPassAction(tripStateContext.state)) extraParts.push(TRIP_STATE_PROACTIVE_PLAN_INSTRUCTION);
   if (tripStateContext.state.next_steps.some(({ missing_inputs }) => missing_inputs?.length)) {
     extraParts.push('Use the ask in next_steps. Ask one concise question covering exactly the fields in missing_inputs, in your own words.');

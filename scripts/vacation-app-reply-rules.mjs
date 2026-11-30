@@ -885,7 +885,7 @@ async function callOpenRouterTieredChat({ rules, jev, customerTurn, stage, scree
   const key = appOpenRouterKey(env);
   if (!key) return { called: false, via: 'openrouter-chat', modelTier, responseModel, reason: 'tiered_model_credentials_missing: set OPENROUTER_API_KEY or TIMESYNCHER_OPENROUTER_API_KEY for the app/server OpenRouter chat fallback' };
   assertSharedReplyTargetAllowed(OPENROUTER_CHAT_COMPLETIONS_URL, 'tiered openrouter chat', { allowTieredOpenRouterChat: true });
-  const tripStateCall = tripStateContext ? buildTripStateChatCall({ tripStateContext, customerTurn, mode: tripStateMode, systemExtra }) : null;
+  const tripStateCall = tripStateContext ? buildTripStateChatCall({ tripStateContext, customerTurn, mode: tripStateMode, systemExtra, postIntake: postIntake === true }) : null;
   const request = tripStateCall ? null : replyRequestBody({ rules, customerTurn, stage, screen, modelTier, responseModel, destination, memory, upsell, tripContext, planTable });
   const userContent = tripStateCall ? '' : JSON.stringify(intakeReplyTurn ? { ...replyFacts, ...(request.trip_context?.travelSummary && { travelSummary: request.trip_context.travelSummary }) } : request);
   const turnSections = tripStateCall || intakeReplyTurn ? [] : replyTurnRuleSections(rules, destination, upsell, postIntake, customerTurn, { tripContext, planLine, seatDollars, seat, planOwned, purchasedPlan: tripContext?.purchased_plan || '' });
