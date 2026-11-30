@@ -31,13 +31,26 @@ async function searchWebPlaces(q, { area, center, category, osmTypes, env, fetch
   return matches.flatMap((match) => match.status === 'fulfilled' && match.value ? [match.value] : []);
 }
 
+const DEFAULT_PROACTIVE_SEARCH_DEADLINE_MS = 45_000;
+const MAX_PROACTIVE_SEARCH_DEADLINE_MS = 55_000;
+
+export function proactiveSearchDeadlineMs(env = process.env) {
+  const raw = env?.VK_PROACTIVE_SEARCH_DEADLINE_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_PROACTIVE_SEARCH_DEADLINE_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_PROACTIVE_SEARCH_DEADLINE_MS;
+  return Math.min(MAX_PROACTIVE_SEARCH_DEADLINE_MS, Math.round(parsed));
+}
+
 export async function searchProactiveItinerary({
   destination, start, end, criteria, targets = {}, turn, key, env, fetchImpl = globalThis.fetch,
 }) {
   const area = String(destination || '').trim().slice(0, 280);
   const waiting = { key, state: 'failed', turn, areas: area ? [area] : [], gaps: [] };
   const providerEnv = buildProviderEnv(env);
-  const deadline = AbortSignal.timeout(22_000);
+  const deadline = AbortSignal.timeout(proactiveSearchDeadlineMs(providerEnv));
   const fetchBounded = (url, options = {}) => fetchImpl(url, {
     ...options, signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
   });

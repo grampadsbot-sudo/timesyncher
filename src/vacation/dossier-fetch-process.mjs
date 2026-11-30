@@ -56,6 +56,8 @@ export function runDossierFetchTask(operation, place, options = {}, {
           [TAVILI_PROVIDER_KEY_NAME]: tavilyApiKey(options.env),
           VK_SEARCH_BOT_PRIMARY: env.VK_SEARCH_BOT_PRIMARY,
           VK_SEARCH_WAKE_URL: env.VK_SEARCH_WAKE_URL,
+          VK_SEARCH_WAKE_TOKEN: env.VK_SEARCH_WAKE_TOKEN,
+          VK_SEARCH_WAKE_TIMEOUT_MS: env.VK_SEARCH_WAKE_TIMEOUT_MS,
           VK_SEARCH_CENSUS_DIR: env.VK_SEARCH_CENSUS_DIR,
           SEARCH_BACKEND: env.SEARCH_BACKEND,
           AGY_BIN: env.AGY_BIN,
