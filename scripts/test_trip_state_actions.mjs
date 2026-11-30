@@ -302,7 +302,7 @@ const dayIds = (state) => Object.entries(state.saved.days).sort(([, a], [, b]) =
   conforms(offResult.state);
   const promptHash = createHash('sha256')
     .update(replyRulesSystem({}, '', 'Spring trip', false, 'Please save Botanical Gardens.', { VK_TRIP_STATE_ACTIONS: '0' })).digest('hex');
-  assert.equal(promptHash, '0e521c896feb483dbf41b1c7726af6bb4bc63fdf8a53f704346367687dd37009');
+  assert.equal(promptHash, '594a8536f299d10ae82d60a1329bcaf06ab04c3de6cd90efcd0091d759453d3d');
 }
 
 {

@@ -71,11 +71,23 @@ function publish(context, capabilities, saved, status, operations = [], action, 
     ...(accept ? [updated('proposals', 'reconcile')] : []),
     ...(asks.open_asks.length > state.open_asks.length ? [updated('open_asks', 'reconcile'), updated('answered', 'reconcile')] : []),
   ];
+  const nextSaved = saved || state.saved;
+  const account = state.account
+    ? {
+      ...state.account,
+      invites: {
+        ...state.account.invites,
+        held: Object.values(nextSaved?.invites || {}).filter((row) => row?.status === 'held').length,
+        accepted: Object.values(nextSaved?.collaborators || {}).filter((row) => row?.status === 'active').length,
+      },
+    }
+    : undefined;
   return {
     status, operations, actions,
     state: {
       ...state, ...asks, phase: 'planning', updated_turn: turn, revision: state.revision + 1,
-      saved: saved || state.saved, capabilities, candidates, proposals,
+      ...(account ? { account } : {}),
+      saved: nextSaved, capabilities, candidates, proposals,
       last_actions: [...state.last_actions, ...actions.filter((row) => !state.last_actions.some((old) => old.receipt === row.receipt))],
       tool_status: [...state.tool_status.filter((entry) => !receipts.has(entry.receipt)), ...statuses],
       updates: [...new Map(updates.map((entry) => [digestTripState(entry), entry])).values()],

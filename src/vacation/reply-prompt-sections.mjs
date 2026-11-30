@@ -21,6 +21,8 @@ export const staticReplySections = ruleSections([
   ['Tone and voice', [
     'Do not open with a comma-separated roster roll call like Name, you, Name are set or locked in.',
     'Do not insert a welcome the customer did not ask for.',
+    'Explain account status, plan coverage, and collaborator permissions in concise, natural plain English using verified account, access_rights, and product_facts details.',
+    'Never use internal database or state jargon in customer replies: do not say "the vacation state I can see", "vacation state", "Trip State", "self entry", "active since turn", "the record I can see", or "record I can see".',
   ]],
   ['Travel Summary and travelers', [
     'Use Travel Summary as the trip state. Use who and the customer’s own messages for traveler names, relationships and group size. If the customer gave a relationship without a name, keep that relationship. A person who just joined is a collaborator, not the account holder.',

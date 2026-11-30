@@ -1,10 +1,90 @@
 import { createHash } from 'node:crypto';
 import { Pool } from '@neondatabase/serverless';
+import { checkoutPlanFromMetadata } from './checkout-pricing.mjs';
 import { getDatabaseUrl, sql } from './db.mjs';
+import { HOUSEHOLD_PLAN_YEAR_LINE } from './household-plan-year-copy.mjs';
 import { tripStateActionsEnabled } from './trip-state-actions-enabled.mjs';
 import { tripStateBacking, tripStateSiteLocked } from './trip-state-action-site.mjs';
 import { assertTripState, projectTripState } from './trip-state-projector.mjs';
 import { digestTripState } from './trip-state-action-site.mjs';
+
+function isCouponMetadata(metadata) {
+  return Boolean(metadata && typeof metadata === 'object'
+    && (metadata.couponCheckout === true || metadata.couponCheckout === 'true' || metadata.source === 'coupon_checkout'));
+}
+
+function verifiedOwnerPlan(row) {
+  if (!row || typeof row !== 'object') return null;
+  const meta = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata : {};
+  const explicit = row.plan || meta.plan || meta.product || (meta.order_bump === true || String(meta.order_bump) === 'true' ? 'unlimited' : '');
+  if (!explicit) return null;
+  const plan = checkoutPlanFromMetadata({ plan: row.plan, ...meta });
+  return plan === 'single' || plan === 'unlimited' ? plan : null;
+}
+
+function roleForGrant(grant) {
+  if (grant === 'owner') return 'owner';
+  if (grant === 'edit') return 'editor';
+  if (grant === 'collaborator') return 'collaborator';
+  if (grant === 'view') return 'viewer';
+  return 'unknown';
+}
+
+function coverageSummary(role, status, plan) {
+  if (role === 'owner') {
+    if (status === 'test_coupon') {
+      if (plan === 'unlimited') return `Your owner account is active via coupon coverage. ${HOUSEHOLD_PLAN_YEAR_LINE}`;
+      return 'Your owner account is active via coupon coverage for this vacation.';
+    }
+    if (status === 'owner_active') {
+      if (plan === 'unlimited') return `Your owner account is active. ${HOUSEHOLD_PLAN_YEAR_LINE}`;
+      if (plan === 'single') return 'Your owner account is active on the single-vacation plan covering this vacation.';
+      return 'Your owner account is active for this vacation.';
+    }
+    if (status === 'pending') return 'Your owner account coverage is still pending confirmation.';
+    return 'You are the vacation owner; billing and plan coverage details are not recorded on this vacation yet.';
+  }
+  if (status === 'collaborator_active') {
+    return 'You have collaborator access on this vacation; billing and plan coverage belong to the vacation owner.';
+  }
+  return 'Account and plan coverage details are not recorded on this vacation yet.';
+}
+
+export function buildTripStateAccount({
+  trip, grant, entitlement = null, paidOrder = null, couponRedemption = null, pendingInviteCount = 0, saved = null,
+} = {}) {
+  const role = roleForGrant(grant);
+  const activeEntitlement = entitlement?.status === 'active' ? entitlement : null;
+  const coupon = Boolean(couponRedemption)
+    || isCouponMetadata(entitlement?.metadata)
+    || isCouponMetadata(paidOrder?.metadata)
+    || isCouponMetadata(trip?.metadata);
+  const plan = verifiedOwnerPlan(activeEntitlement)
+    || verifiedOwnerPlan(paidOrder)
+    || verifiedOwnerPlan(couponRedemption)
+    || 'unknown';
+  let status = 'unknown';
+  if (role === 'owner') {
+    if (coupon) status = 'test_coupon';
+    else if (activeEntitlement || paidOrder) status = 'owner_active';
+    else if (entitlement?.status === 'pending') status = 'pending';
+  } else if (role === 'collaborator' || role === 'editor' || role === 'viewer') {
+    status = 'collaborator_active';
+  }
+  const inviteRows = Object.values(saved?.invites || {});
+  const held = inviteRows.filter((row) => row?.status === 'held').length;
+  const pendingInState = inviteRows.filter((row) => row?.status === 'queued' || row?.status === 'sent').length;
+  const pending = Math.max(0, Number(pendingInviteCount) || 0) + pendingInState;
+  const accepted = Object.values(saved?.collaborators || {}).filter((row) => row?.status === 'active').length;
+  return {
+    role,
+    status,
+    plan,
+    coverage: coverageSummary(role, status, plan),
+    coupon,
+    invites: { held, pending, accepted },
+  };
+}
 
 export async function listTripStateRevisions(tripId, db = sql()) {
   return db`
@@ -44,8 +124,36 @@ async function readSite(client, trip, requestId, turn) {
               when 'owner' then 'owner' else 'collaborator' end,
             case status when 'accepted' then 'active' else 'revoked' end
           from vacation_web_access_grants where trip_id = $1 and status in ('accepted', 'revoked', 'expired')
-        ) members), '{}'::jsonb) as collaborators`,
-    [trip.id, requestId, turn],
+        ) members), '{}'::jsonb) as collaborators,
+      (select jsonb_build_object('plan', e.plan, 'status', e.status, 'metadata', e.metadata)
+        from entitlements e
+        where e.customer_id = $4::uuid
+          and (e.trip_id = $1 or e.trip_id is null)
+          and e.status in ('active', 'pending')
+        order by case when e.plan in ('single', 'unlimited') then 0 else 1 end,
+          case when e.trip_id = $1 then 0 else 1 end,
+          case when e.status = 'active' then 0 else 1 end,
+          e.updated_at desc
+        limit 1) as entitlement,
+      (select jsonb_build_object('plan', po.plan, 'status', po.status, 'metadata', po.metadata)
+        from paid_orders po
+        where (po.trip_id = $1 or (po.trip_id is null and po.customer_id = $4::uuid))
+          and po.status = 'paid'
+        order by case when po.plan in ('single', 'unlimited') then 0 else 1 end,
+          case when po.trip_id = $1 then 0 else 1 end,
+          po.paid_at desc
+        limit 1) as paid_order,
+      (select jsonb_build_object('plan', r.plan, 'status', r.status, 'metadata', r.metadata)
+        from checkout_coupon_redemptions r
+        where (r.trip_id = $1 or (r.trip_id is null and r.customer_id = $4::uuid))
+          and r.status = 'redeemed'
+        order by case when r.plan in ('single', 'unlimited') then 0 else 1 end,
+          case when r.trip_id = $1 then 0 else 1 end,
+          r.created_at desc
+        limit 1) as coupon_redemption,
+      ((select count(*)::int from vacation_web_access_grants where trip_id = $1 and status = 'invited')
+        + (select count(*)::int from vacation_collaborator_invites where trip_id = $1 and status in ('pending_payment', 'paid'))) as pending_invite_count`,
+    [trip.id, requestId, turn, trip.customer_id || null],
   );
   return { ...site, trip };
 }
@@ -158,13 +266,26 @@ export function createTripStateRevisionStore({ env = process.env, pool } = {}) {
         const planning = await revisionForRequest(client, trip.id, requestId, 'planning');
         const previous = planning || latest;
         const nextTurn = planning?.turn ?? Math.max(turn, (latest?.turn ?? 0) + 1);
-        const { receipts, ...site } = await readSite(client, currentTrip, requestId, nextTurn);
-        const state = projectTripState({
+        const {
+          receipts, entitlement, paid_order: paidOrder, coupon_redemption: couponRedemption,
+          pending_invite_count: pendingInviteCount, ...site
+        } = await readSite(client, currentTrip, requestId, nextTurn);
+        const grant = actorId != null && actorId === currentTrip.customer_id ? 'owner' : context.grant;
+        const projected = projectTripState({
           ...context, trip: currentTrip, site, receipts, requestId, phase, env,
           turn: nextTurn, revision: await nextRevision(client, trip.id),
-          grant: actorId === currentTrip.customer_id ? 'owner' : context.grant,
+          grant,
           previous: previous && JSON.parse(previous.state_json),
         });
+        const account = buildTripStateAccount({
+          trip: currentTrip, grant, entitlement, paidOrder, couponRedemption, pendingInviteCount,
+          saved: projected.saved,
+        });
+        const state = {
+          ...projected,
+          account,
+          updates: [...projected.updates, { section: 'account', source: 'site_read', turn: nextTurn }],
+        };
         return insertRevision(client, requestId, state);
       });
     },
