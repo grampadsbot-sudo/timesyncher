@@ -6,6 +6,7 @@ import { createWebEditorInvite, publicTripUrl } from '../../src/vacation/web-acc
 import { saveReviewArtifact, vkAdminStorage } from '../../src/vacation/vk-admin-review-storage.mjs';
 import { STAGING_HARNESS_ORIGIN } from './env.mjs';
 import { captureInviteOnboarding } from './onboarding-capture.mjs';
+import { sanitizeInviteCaptureDetail } from './admin-onboarding-captures.mjs';
 import { assertOnboardingCustomer, refusedOnboardingTarget } from './onboarding-screens.mjs';
 import { assertThrowaway, isHarnessTag } from './protected.mjs';
 import { shortHash } from './redact.mjs';
@@ -118,8 +119,9 @@ export async function captureVacationInviteOnboarding({
     for (const person of missing) {
       try {
         await issueInvite(db, person, { ownerCustomerId, tripId, env: staging });
-      } catch {
-        errors.push(`${person.role}-invite-issue-failed`);
+      } catch (error) {
+        const detail = sanitizeInviteCaptureDetail(error);
+        errors.push(`${person.role}-invite-issue-failed${detail ? `: ${detail}` : ''}`);
       }
     }
     if (missing.length) invites = await storedInvites(db, tripId);
@@ -144,8 +146,9 @@ export async function captureVacationInviteOnboarding({
       uploaded.push(...result.uploaded);
       if (result.error) errors.push(result.error);
       if (invite.role === 'telegram_collaborator') await tagJoinedCollaborator(db, tripId, tag, invite);
-    } catch {
-      errors.push(`${invite.role}-onboarding-capture-failed`);
+    } catch (error) {
+      const detail = sanitizeInviteCaptureDetail(error);
+      errors.push(`${invite.role}-onboarding-capture-failed${detail ? `: ${detail}` : ''}`);
     }
   }
   if (!uploaded.length && story.coupon && story.steps?.includes('collaborator')) {
