@@ -18,7 +18,11 @@ const headers = [
       },
       {
         "key": "X-Frame-Options",
-        "value": "DENY"
+        "value": "SAMEORIGIN"
+      },
+      {
+        "key": "Content-Security-Policy",
+        "value": "frame-ancestors 'self'"
       }
     ]
   },

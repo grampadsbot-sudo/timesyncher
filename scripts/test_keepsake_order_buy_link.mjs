@@ -45,24 +45,29 @@ async function nonOwnerWithKeepsakeUrlCanReachOrderPage() {
   assert.equal(res.headers['x-frame-options'], 'SAMEORIGIN');
 }
 
-function frameOptionsFor(headers, pathname) {
+function headerFor(headers, pathname, key) {
   const path = String(pathname || '').split('?')[0];
   let value = null;
   for (const rule of headers) {
     if (!new RegExp(`^${rule.source}$`).test(path)) continue;
-    const frame = rule.headers.find((header) => header.key.toLowerCase() === 'x-frame-options');
-    if (frame) value = frame.value;
+    const found = rule.headers.find((header) => header.key.toLowerCase() === key.toLowerCase());
+    if (found) value = found.value;
   }
   return value;
+}
+
+function frameOptionsFor(headers, pathname) {
+  return headerFor(headers, pathname, 'x-frame-options');
 }
 
 function deliveredFrame(platform, responseHeader) {
   return responseHeader || platform;
 }
 
-async function keepsakeOrderSendsSameOriginAndOtherPathsStayDeny() {
+async function keepsakeOrderAndPlatformUseSameOriginFraming() {
   const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
-  const defaultFrame = 'DENY';
+  const defaultFrame = 'SAMEORIGIN';
+  const defaultCsp = "frame-ancestors 'self'";
   const frameBySource = vercel.headers.map((rule) => [
     rule.source,
     rule.headers.find((header) => header.key === 'X-Frame-Options')?.value,
@@ -73,7 +78,8 @@ async function keepsakeOrderSendsSameOriginAndOtherPathsStayDeny() {
   }
   const hashedAsset = '/assets/app-Abcd1234.js';
   assert.equal(frameOptionsFor(vercel.headers, hashedAsset), defaultFrame, hashedAsset);
-  assert.equal(JSON.stringify(vercel).includes('SAMEORIGIN'), false);
+  assert.equal(headerFor(vercel.headers, hashedAsset, 'content-security-policy'), defaultCsp, hashedAsset);
+  assert.equal(JSON.stringify(vercel).includes('"DENY"'), false);
 
   const order = mockRes();
   await handleKeepsakeOrder(get('creek-road-week'), order, { lookup: async () => trip });
@@ -109,6 +115,7 @@ async function keepsakeOrderSendsSameOriginAndOtherPathsStayDeny() {
   ];
   for (const pathname of otherPaths) {
     assert.equal(frameOptionsFor(vercel.headers, pathname), defaultFrame, pathname);
+    assert.equal(headerFor(vercel.headers, pathname, 'content-security-policy'), defaultCsp, pathname);
   }
   assert.equal(deliveredFrame(frameOptionsFor(vercel.headers, '/api/keepsake-order'), order.headers['x-frame-options']), 'SAMEORIGIN');
 
@@ -204,11 +211,11 @@ await nonOwnerWithKeepsakeUrlCanReachOrderPage();
 await invalidTokenGivesErrorState();
 await noPriceOrPaymentStepRequired();
 await noHardCodedContent();
-await keepsakeOrderSendsSameOriginAndOtherPathsStayDeny();
+await keepsakeOrderAndPlatformUseSameOriginFraming();
 
 console.log('keepsake order buy link ok');
 console.log('non-owner with the keepsake URL can reach the order page');
 console.log('invalid token gives the error state');
 console.log('no price or payment step is required');
 console.log('no hard-coded place, thing, dialog, or price copy');
-console.log('keepsakeOrderSendsSameOriginAndOtherPathsStayDeny');
+console.log('keepsakeOrderAndPlatformUseSameOriginFraming');

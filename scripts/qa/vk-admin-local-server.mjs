@@ -7,6 +7,7 @@ import vacationItinerary from '../../routes/vacation-itinerary.mjs';
 import sharedTripHandler from '../../src/vacation/shared-trip-handler.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const VERCEL_CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -43,11 +44,25 @@ async function withBody(req) {
   return req;
 }
 
+function applyVercelHeaders(pathname, res) {
+  for (const route of VERCEL_CONFIG.routes || []) {
+    if (route.continue !== true || !route.headers) continue;
+    const src = route.src.startsWith('^') ? route.src : `^${route.src}$`;
+    if (!new RegExp(src).test(pathname)) continue;
+    for (const [key, value] of Object.entries(route.headers)) res.setHeader(key, value);
+  }
+  for (const rule of VERCEL_CONFIG.headers || []) {
+    if (!new RegExp(`^${rule.source}$`).test(pathname)) continue;
+    for (const header of rule.headers || []) res.setHeader(header.key, header.value);
+  }
+}
+
 export async function startVkAdminLocalServer({ port = 0, ownerAppPayload = null, adminDatabase, adminStore, adminCapabilities } = {}) {
   const vkAdmin = createVkAdminHandler({ database: adminDatabase || (() => null), storage: adminStore, capabilities: adminCapabilities });
   const writes = [];
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local.test');
+    applyVercelHeaders(url.pathname, res);
     try {
       if (url.pathname === '/vacation-app/admin' || url.pathname === '/vacation-app/admin/' || url.pathname.startsWith('/api/admin')) {
         await vkAdmin(await withBody(req), res);
