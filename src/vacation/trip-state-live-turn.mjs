@@ -13,6 +13,10 @@ import {
   tripStateNeedsRewrite,
 } from './trip-state-model-context.mjs';
 import {
+  formatStructuredRewriteFailure,
+  selectTripStateRewriteOutcome,
+} from './trip-state-rewrite-recovery.mjs';
+import {
   appTextBanned,
   rewriteReplacesDraft,
   sameTierRewriteRequest,
@@ -24,7 +28,8 @@ const ungroundedReply = 'I couldn’t verify enough to answer that reliably. Cou
 const unbackedRewrite = 'rewrite_unbacked_change_claim';
 
 export function isTripStateRewriteFallback({ reply, log }) {
-  return reply === ungroundedReply && log?.shippedModel === null
+  const expected = log?.groundedFallbackText || ungroundedReply;
+  return reply === expected && log?.shippedModel === null
     && ['rewrite_ungrounded', unbackedRewrite].includes(log.rewriteFailReason);
 }
 
@@ -36,16 +41,6 @@ function rawScore(value) {
   if (value == null || value === '') return null;
   const score = Number(value);
   return Number.isFinite(score) ? score : null;
-}
-
-function failureSummary(quality) {
-  const parts = [];
-  if (quality?.unbackedChangeClaim === true) parts.push('unbacked change claim without matching last_actions receipt');
-  const focus = String(quality?.jevFocus || '').trim();
-  if (focus && focus !== 'keep') parts.push(`jev fix_focus ${focus}`);
-  const score = Number(quality?.score);
-  if (Number.isFinite(score) && score <= 2) parts.push(`score ${score}`);
-  return parts.join('; ');
 }
 
 function stampTripStateReply({ reply, quality, draftModel, log, draft, model }) {
@@ -126,6 +121,7 @@ async function runToolCalls({
   const previousSaved = tripStateContext.state.saved;
   const baseKey = String(tripStateActionContext.operationKey || 'op');
   let index = 0;
+  let ranSearch = false;
   for (const call of toolCalls.slice(0, MAX_TOOL_CALLS)) {
     index += 1;
     const name = String(call?.function?.name || call?.name || '').trim();
@@ -142,11 +138,25 @@ async function runToolCalls({
       op: name,
       args,
     });
+    if (name === 'search_places') ranSearch = true;
     if (result?.state) currentState = result.state;
   }
   if (typeof tripStateStore?.prepare === 'function' && tripStateActionContext?.prepareArgs) {
-    const prepared = await tripStateStore.prepare({ ...tripStateActionContext.prepareArgs, phase: 'reply_ready' });
-    if (prepared) return pinTripStateContext(prepared, { customerTurn });
+    const prepared = await tripStateStore.prepare({
+      ...tripStateActionContext.prepareArgs,
+      phase: 'reply_ready',
+      ...(ranSearch ? { research: currentState.research, candidates: currentState.candidates } : {}),
+    });
+    if (prepared) {
+      if (!ranSearch) return pinTripStateContext(prepared, { customerTurn });
+      const parsed = JSON.parse(prepared.state_json);
+      const existing = new Set((parsed.tool_status || []).map((row) => row.receipt));
+      const extraStatus = (currentState.tool_status || []).filter((row) => row.op === 'search_places' && !existing.has(row.receipt));
+      if (!extraStatus.length) return pinTripStateContext(prepared, { customerTurn });
+      const merged = { ...parsed, tool_status: [...(parsed.tool_status || []), ...extraStatus] };
+      assertTripState(merged);
+      return pinTripStateContext(merged, { customerTurn });
+    }
   }
   const frozen = normalizeReadyState(currentState, previousSaved);
   assertTripState(frozen);
@@ -154,17 +164,9 @@ async function runToolCalls({
 }
 
 export async function produceTripStateLiveReply({
-  trip = null,
-  tripStateRevision = null,
-  tripStateActions = null,
-  tripStateActionContext = null,
-  tripStateStore = null,
-  customerTurn = '',
-  session = null,
-  env = process.env,
-  rules = null,
-  understanding = null,
-  postIntake = false,
+  trip = null, tripStateRevision = null, tripStateActions = null, tripStateActionContext = null,
+  tripStateStore = null, customerTurn = '', session = null, env = process.env,
+  rules = null, understanding = null, postIntake = false,
 } = {}) {
   if (!trip?.id || !tripStateActionsEnabled({ env, trip })) return null;
   if (!tripStateRevision) return { reply: null, rules, reason: 'trip_state_revision_unavailable' };
@@ -187,41 +189,19 @@ export async function produceTripStateLiveReply({
 
   let tripStateContext = pinTripStateContext(tripStateRevision, { customerTurn });
   const genStarted = Date.now();
-  let model = await callTieredModel({
-    rules,
-    jev,
-    customerTurn,
-    stage: 'vacation_conversation',
-    screen: 'vacation-app',
-    env,
-    postIntake: postIntake === true,
-    tripStateContext,
-    tripStateMode: 'plan',
-    purpose: 'reply_draft',
-  });
+  const baseCall = {
+    rules, jev, customerTurn, stage: 'vacation_conversation', screen: 'vacation-app',
+    env, postIntake: postIntake === true, purpose: 'reply_draft',
+  };
+  let model = await callTieredModel({ ...baseCall, tripStateContext, tripStateMode: 'plan' });
   if (model?.called && Array.isArray(model.toolCalls) && model.toolCalls.length > 0) {
     if (tripStateActions && tripStateActionContext) {
       tripStateContext = await runToolCalls({
-        toolCalls: model.toolCalls,
-        tripStateContext,
-        tripStateActions,
-        tripStateActionContext,
-        tripStateStore,
-        customerTurn,
+        toolCalls: model.toolCalls, tripStateContext, tripStateActions,
+        tripStateActionContext, tripStateStore, customerTurn,
       });
     }
-    const writer = await callTieredModel({
-      rules,
-      jev,
-      customerTurn,
-      stage: 'vacation_conversation',
-      screen: 'vacation-app',
-      env,
-      postIntake: postIntake === true,
-      tripStateContext,
-      tripStateMode: 'write',
-      purpose: 'reply_draft',
-    });
+    const writer = await callTieredModel({ ...baseCall, tripStateContext, tripStateMode: 'write' });
     model = sumModelCost(model, writer);
   }
   if (model && typeof model === 'object') model.genLatencyMs = Math.max(0, Date.now() - genStarted);
@@ -302,7 +282,7 @@ export async function produceTripStateLiveReply({
     jev,
     model,
     rawModelText: model?.text == null ? null : String(model.text),
-    failureReason: failureSummary(quality),
+    failureReason: formatStructuredRewriteFailure({ draft: reply, quality, state: tripStateContext.state, customerTurn }),
     draftLatencyMs,
     qualityJevMs: draftQualityMs,
     tripStateContext,
@@ -380,39 +360,45 @@ async function tryTripStateRewrite({ pending, env, rules, draft, quality, failur
 
 export async function finishTripStateRewrite({ pending, env = process.env, rules = null } = {}) {
   const tripStateContext = pending?.tripStateContext;
+  const state = tripStateContext?.state || null;
+  const customerTurn = pending?.customerTurn || '';
   const draftGrounded = !tripStateNeedsRewrite(pending?.quality);
+  const initialFailure = pending?.failureReason
+    || formatStructuredRewriteFailure({ draft: pending?.draft, quality: pending?.quality, state, customerTurn });
   const first = await tryTripStateRewrite({
-    pending, env, rules, draft: pending?.draft, quality: pending?.quality, failure: pending?.failureReason,
+    pending, env, rules, draft: pending?.draft, quality: pending?.quality, failure: initialFailure,
   });
   const failReason = first.attempt.error;
   const retry = !draftGrounded && failReason === unbackedRewrite
     ? await tryTripStateRewrite({
       pending, env, rules, draft: first.rewritten, quality: first.quality,
-      failure: failureSummary(first.quality), allowCompactRetry: false,
+      failure: formatStructuredRewriteFailure({ draft: first.rewritten, quality: first.quality, state, customerTurn, priorError: failReason }),
+      allowCompactRetry: false,
     })
     : null;
   const rewrite = retry && !retry.attempt.error ? retry : first;
-  const rewritePassed = !rewrite.attempt.error;
-  const usedFallback = !rewritePassed && !draftGrounded
-    && (failReason === 'rewrite_ungrounded' || failReason === unbackedRewrite);
-  const groundedDraft = draftGrounded ? String(pending?.draft || '').trim() : '';
-  const shippedText = rewritePassed ? rewrite.rewritten : (usedFallback ? ungroundedReply : groundedDraft);
+  const {
+    shippedRewrite, usedFallback, groundedFallback, shippedText, shippedQuality, diagnosticFailReason,
+  } = selectTripStateRewriteOutcome({
+    pending, rewrite, failReason, draftGrounded, state, customerTurn,
+    ungroundedReply, unbackedRewrite, isBanned: appTextBanned,
+  });
   const rewriteModel = rewrite.attempt.model;
   const rewriteQuality = rewrite.quality;
   const rewriteMs = first.attempt.ms + (retry?.attempt.ms ?? 0);
   const rewriteQualityMs = first.qualityMs + (retry?.qualityMs ?? 0);
-  const shownChange = rewritePassed ? (trimmedRewriteChange(rewrite.change) || null) : null;
-  const shippedQuality = rewritePassed ? rewriteQuality : pending?.quality;
+  const shownChange = shippedRewrite ? (trimmedRewriteChange(rewrite.change) || null) : null;
   const draftQualityMs = Number(pending?.qualityJevMs) || 0;
   const log = {
     draftModel: pending?.draftModel || null,
     draftText: pending?.draft || '',
     rewriteModel,
     rewriteText: rewrite.attempt.text || '',
-    rewriteFailReason: rewritePassed ? '' : (failReason || 'rewrite_not_shipped'),
+    rewriteFailReason: diagnosticFailReason,
+    ...(groundedFallback ? { groundedFallbackText: groundedFallback } : {}),
     rewriteAttempts: retry ? [first.attempt, retry.attempt] : [first.attempt],
-    shippedRewrite: rewritePassed,
-    shippedModel: rewritePassed ? rewriteModel : (usedFallback ? null : (pending?.draftModel || null)),
+    shippedRewrite,
+    shippedModel: shippedRewrite ? rewriteModel : (usedFallback ? null : (pending?.draftModel || null)),
     jevScoreDraft: pending?.draftScore ?? null,
     jevScoreRewrite: rewriteQuality?.judged ? rewriteQuality.score : null,
     jevScoreRaw: rawScore(shippedQuality?.scoreRaw),
@@ -450,8 +436,8 @@ export async function finishTripStateRewrite({ pending, env = process.env, rules
     jevNote: null,
     jevNoteReason: 'jev_no_free_text',
     rewriterChange: shownChange,
-    rewritten: rewritePassed,
-    judgeMs: rewritePassed ? rewriteQualityMs : draftQualityMs,
+    rewritten: shippedRewrite,
+    judgeMs: shippedRewrite ? rewriteQualityMs : draftQualityMs,
   };
   if (!shippedText) {
     const stored = storedReplyWhenSearchUnavailable({ rules, jev: pending?.jev, model: pending?.model, log, responseModel: pending?.draftModel, tripStateContext });

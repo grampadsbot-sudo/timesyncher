@@ -90,7 +90,12 @@ const ACTION_TOOL_SPECS = {
       item: { type: 'string' },
       day: { type: 'string' },
       role: { type: 'string', enum: ROLE_ENUM },
-      time: { type: 'object' },
+      time: {
+        type: 'object',
+        properties: TIME_SCHEMA.properties,
+        required: TIME_SCHEMA.required,
+        additionalProperties: false,
+      },
       time_evidence: { type: ['string', 'null'] },
       move: { type: ['string', 'null'] },
     },

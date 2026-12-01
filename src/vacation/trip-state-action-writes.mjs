@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { findPlaceAssignment, placeAssignmentsOnDay } from './chat-itinerary-edit-assignment.mjs';
 import { intId } from './intake-shared-trip.mjs';
 import { digestTripState, tripItemKinds } from './trip-state-action-site.mjs';
-import { actionFailure, hasExplicitAccessGrant, isValidTripStateItemLabel, itemEvidence, proactivePlanBlocks, typedItemDetails, validatedTime, validTripStateId } from './trip-state-action-input.mjs';
+import { actionFailure, hasExplicitAccessGrant, hasExplicitInviteSend, isValidTripStateItemLabel, itemEvidence, proactivePlanBlocks, typedItemDetails, validatedTime, validTripStateId } from './trip-state-action-input.mjs';
 import { normalizeTripThingName } from './trip-thing-name-shape.mjs';
 
 const needs = (detail) => actionFailure('needs_info', detail);
@@ -284,6 +284,152 @@ function holdInvite(site, saved, context, args) {
   return changed([outcome.id]);
 }
 
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function inviteCollaborator(site, saved, context, args) {
+  const { name, email, access, send_request: sendRequest } = args;
+  if (typeof name !== 'string' || !name.trim() || name.length > 280
+    || !['view', 'edit', 'collaborator'].includes(access)
+    || typeof sendRequest !== 'boolean') {
+    return needs('Supply name, email, access level, and send_request flag.');
+  }
+  site.invites = site.invites && typeof site.invites === 'object' ? site.invites : {};
+  const trimmedName = name.trim();
+  if (!sendRequest) {
+    if (!hasExplicitAccessGrant(context, trimmedName, access) && !hasExplicitInviteSend(context, trimmedName, email, access)) {
+      return denied('An explicit access request from the owner is required.');
+    }
+    const outcome = upsertHeldInvite(site.invites, { tripId: context.tripId, name: trimmedName, access, turn: context.turn });
+    if (outcome.status === 'conflict') return conflict('A later turn already updated this held invite.');
+    if (outcome.status === 'no_change') return unchanged([outcome.id]);
+    return changed([outcome.id]);
+  }
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!normalizedEmail || normalizedEmail.length > 180 || !SIMPLE_EMAIL_RE.test(normalizedEmail)) {
+    return needs('Supply a valid recipient email address to send an invite.');
+  }
+  if (!hasExplicitInviteSend(context, trimmedName, normalizedEmail, access)) {
+    return denied('An explicit send request from the owner with recipient name and email is required.');
+  }
+  const existingEntry = Object.entries(site.invites).find(([, entry]) => entry?.name && matchingHeldInviteName(entry.name, trimmedName));
+  const id = existingEntry ? existingEntry[0]
+    : `invite-${digestTripState([context.tripId, normalizeTripThingName(trimmedName), normalizedEmail]).slice(0, 40)}`;
+  const current = site.invites[id];
+  if (current?.turn > context.turn) return conflict('A later turn already updated this invite.');
+  const mergedName = preferFullPersonName(current?.name, trimmedName);
+  if (['queued', 'sent'].includes(current?.status) && current.access === access && current.name === mergedName) {
+    return unchanged([id]);
+  }
+  site.invites[id] = { name: mergedName, access, status: 'queued', via: 'chat_action', turn: context.turn };
+  return changed([id]);
+}
+
+function thingUndoShape(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    category: row.category ?? null,
+    title: row.title ?? null,
+    metadata: row.metadata ?? {},
+    source: row.source ?? 'customer',
+  };
+}
+
+export function buildUndoSnapshot(beforeSite, afterSite, refs) {
+  const beforeThings = new Map((beforeSite.things || []).map((row) => [row.id, row]));
+  const afterThings = new Map((afterSite.things || []).map((row) => [row.id, row]));
+  const modifiedThings = [];
+  const addedThings = [];
+  for (const [id, before] of beforeThings) {
+    const after = afterThings.get(id) ?? null;
+    if (!equal(thingUndoShape(before), thingUndoShape(after))) {
+      modifiedThings.push({ id, before: structuredClone(before), after: thingUndoShape(after) });
+    }
+  }
+  for (const [id, after] of afterThings) {
+    if (!beforeThings.has(id)) addedThings.push({ id, after: thingUndoShape(after) });
+  }
+  const beforeInvites = beforeSite.invites || {};
+  const afterInvites = afterSite.invites || {};
+  const modifiedInvites = [];
+  const addedInvites = [];
+  for (const [id, before] of Object.entries(beforeInvites)) {
+    const after = Object.hasOwn(afterInvites, id) ? afterInvites[id] : null;
+    if (!equal(before, after)) modifiedInvites.push({ id, before: structuredClone(before), after: structuredClone(after) });
+  }
+  for (const [id, after] of Object.entries(afterInvites)) {
+    if (!Object.hasOwn(beforeInvites, id)) addedInvites.push({ id, after: structuredClone(after) });
+  }
+  return {
+    refs: [...new Set(refs)],
+    modifiedThings,
+    addedThings,
+    modifiedInvites,
+    addedInvites,
+  };
+}
+
+function undoAction(site, saved, context, args) {
+  const { edit_id: editId } = args;
+  if (!validTripStateId(editId)) return needs('Supply a valid edit receipt ID to undo.');
+  const target = site.receipts?.[editId] || context.undoRecords?.get?.(editId) || null;
+  if (!target) return needs('Identify a supported edit receipt on this trip.');
+  const undo = target.undo;
+  if (!undo || !Array.isArray(undo.refs) || !undo.refs.length) return conflict('This edit cannot be undone.');
+  const byThingId = new Map((site.things || []).map((row) => [row.id, row]));
+  const invites = site.invites && typeof site.invites === 'object' ? site.invites : {};
+  let anyPending = false;
+  for (const entry of undo.modifiedThings || []) {
+    const current = thingUndoShape(byThingId.get(entry.id) ?? null);
+    if (equal(current, thingUndoShape(entry.before))) continue;
+    if (!equal(current, thingUndoShape(entry.after))) return conflict('A later edit changed this item.');
+    anyPending = true;
+  }
+  for (const entry of undo.addedThings || []) {
+    const current = thingUndoShape(byThingId.get(entry.id) ?? null);
+    if (current === null) continue;
+    if (!equal(current, thingUndoShape(entry.after))) return conflict('A later edit changed this item.');
+    anyPending = true;
+  }
+  for (const entry of undo.modifiedInvites || []) {
+    const current = Object.hasOwn(invites, entry.id) ? invites[entry.id] : null;
+    if (equal(current, entry.before)) continue;
+    if (!equal(current, entry.after)) return conflict('A later edit changed this invite.');
+    anyPending = true;
+  }
+  for (const entry of undo.addedInvites || []) {
+    const current = Object.hasOwn(invites, entry.id) ? invites[entry.id] : null;
+    if (current === null) continue;
+    if (!equal(current, entry.after)) return conflict('A later edit changed this invite.');
+    anyPending = true;
+  }
+  if (!anyPending) return unchanged(undo.refs);
+  const removedThingIds = new Set((undo.addedThings || []).map(({ id }) => id));
+  const restoredById = new Map((undo.modifiedThings || []).map(({ id, before }) => [id, before]));
+  const nextThings = [];
+  for (const row of site.things || []) {
+    if (removedThingIds.has(row.id)) continue;
+    if (restoredById.has(row.id)) {
+      const before = restoredById.get(row.id);
+      restoredById.delete(row.id);
+      if (before) nextThings.push(structuredClone(before));
+    } else {
+      nextThings.push(row);
+    }
+  }
+  for (const before of restoredById.values()) {
+    if (before) nextThings.push(structuredClone(before));
+  }
+  site.things = nextThings;
+  site.invites = { ...invites };
+  for (const { id } of undo.addedInvites || []) delete site.invites[id];
+  for (const { id, before } of undo.modifiedInvites || []) {
+    if (before) site.invites[id] = structuredClone(before);
+    else delete site.invites[id];
+  }
+  return changed(undo.refs);
+}
+
 export const siteActionWriters = {
   place_on_day: visitOnDay,
   set_time: (site, saved, context, args) => visitOnDay(site, saved, context, args, true),
@@ -291,4 +437,6 @@ export const siteActionWriters = {
   add_named_item: newNamedItem,
   add_from_search: promoteSearch,
   hold_invite: holdInvite,
+  invite_collaborator: inviteCollaborator,
+  undo: undoAction,
 };

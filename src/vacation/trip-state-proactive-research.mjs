@@ -103,7 +103,95 @@ export async function searchProactiveItinerary({
     ? [`${type}: ${failed ? 'search unavailable' : 'no verified options'}`] : []));
   const candidates = Object.fromEntries(attempts.flatMap((result) => result.candidates || [])
     .map((candidate) => [candidate.result_id, candidate]));
+  const allFailed = attempts.every(({ failed }) => failed);
   const state = Object.keys(candidates).length ? (gaps.length ? 'partial' : 'complete')
-    : attempts.every(({ failed }) => failed) ? 'failed' : 'empty';
-  return { research: { ...waiting, state, gaps }, candidates };
+    : allFailed ? 'failed' : 'empty';
+  return {
+    research: { ...waiting, state, gaps, ...(state === 'failed' && allFailed ? { provider_unavailable: true } : {}) },
+    candidates,
+  };
+}
+
+const SEARCH_CATEGORY_ALIASES = {
+  hotel: 'hotel',
+  hotels: 'hotel',
+  lodging: 'hotel',
+  resort: 'hotel',
+  resorts: 'hotel',
+  stay: 'hotel',
+  park: 'park',
+  parks: 'park',
+  theme_park: 'park',
+  'theme park': 'park',
+  'theme parks': 'park',
+  activity: 'park',
+  activities: 'park',
+  attraction: 'park',
+  attractions: 'park',
+  restaurant: 'restaurant',
+  restaurants: 'restaurant',
+  dining: 'restaurant',
+  meal: 'restaurant',
+  meals: 'restaurant',
+  food: 'restaurant',
+  cafe: 'restaurant',
+  bar: 'bar',
+  bars: 'bar',
+  nightlife: 'bar',
+  drinks: 'bar',
+  event: 'event',
+  events: 'event',
+  show: 'event',
+  shows: 'event',
+};
+
+export function normalizeSearchCategory(raw) {
+  const key = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, ' ');
+  return SEARCH_CATEGORY_ALIASES[key] || null;
+}
+
+export function normalizeSearchCriteria(raw) {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().slice(0, 240);
+    return trimmed ? [trimmed] : [];
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? '').trim().slice(0, 120)).filter(Boolean).slice(0, 6);
+  }
+  if (raw && typeof raw === 'object') {
+    const terms = [];
+    for (const [k, v] of Object.entries(raw)) {
+      if (v == null || v === false || v === '') continue;
+      if (v === true) terms.push(String(k).replace(/[_-]+/g, ' ').trim());
+      else if (Array.isArray(v)) terms.push(...v.map((entry) => String(entry ?? '').trim()).filter(Boolean));
+      else terms.push(`${String(k).replace(/[_-]+/g, ' ').trim()}: ${String(v).trim()}`);
+    }
+    return [...new Set(terms.map((item) => item.slice(0, 120)).filter(Boolean))].slice(0, 6);
+  }
+  return [];
+}
+
+export async function searchTripStatePlaces({
+  area, category, criteria, start = '', end = '', turn = 1, key = 'search', env = process.env, fetchImpl = globalThis.fetch,
+}) {
+  const mappedType = normalizeSearchCategory(category);
+  const terms = normalizeSearchCriteria(criteria);
+  const resolvedArea = String(area || '').trim().slice(0, 280);
+  if (!resolvedArea || !mappedType || !terms.length) {
+    return {
+      research: { key, state: 'failed', turn, areas: resolvedArea ? [resolvedArea] : [], gaps: ['Invalid search arguments.'] },
+      candidates: {},
+    };
+  }
+  return searchProactiveItinerary({
+    destination: resolvedArea,
+    start: String(start || ''),
+    end: String(end || start || ''),
+    criteria: terms,
+    targets: { [mappedType]: terms },
+    turn,
+    key,
+    env,
+    fetchImpl,
+  });
 }

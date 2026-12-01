@@ -9,6 +9,9 @@ const argumentsByAction = {
   set_time: ['item', 'day', 'role', 'time', 'time_evidence', 'move'],
   set_stay: ['hotel', 'check_in', 'check_out', 'check_in_time', 'check_out_time', 'check_in_evidence', 'check_out_evidence'],
   hold_invite: ['name', 'access'],
+  invite_collaborator: ['name', 'email', 'access', 'send_request'],
+  search_places: ['area', 'category', 'criteria'],
+  undo: ['edit_id'],
   save_plan: ['operations', 'authority'],
 };
 
@@ -175,12 +178,30 @@ function sameName(label, evidence) {
   return isTripThingName(evidence) && normalizeTripThingName(label) === normalizeTripThingName(evidence);
 }
 
+const INVITE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function hasExplicitAccessGrant(context, name, access) {
   if (context.authority?.source !== 'customer' || !isTripThingName(name)) return false;
   return Object.keys(context.authority.spans || {}).some((ref) => {
     const span = customerSpan(context, ref);
     return span?.kind === 'access_grant' && (span.turn == null || span.turn === context.turn)
       && span.access === access && sameName(name, span.name) && tripThingNameInText(name, span.text);
+  });
+}
+
+export function hasExplicitInviteSend(context, name, email, access) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (context.authority?.source !== 'customer' || !isTripThingName(name)
+    || normalizedEmail.length > 180 || !INVITE_EMAIL_RE.test(normalizedEmail)) return false;
+  return Object.keys(context.authority.spans || {}).some((ref) => {
+    const span = customerSpan(context, ref);
+    if (!span || !['access_grant', 'invite_send'].includes(span.kind)) return false;
+    if (span.turn != null && span.turn !== context.turn) return false;
+    if (span.access !== access || !sameName(name, span.name) || !tripThingNameInText(name, span.text)) return false;
+    const emailInSpan = span.text.toLowerCase().includes(normalizedEmail);
+    const emailMatchesField = typeof span.email === 'string' && span.email.trim().toLowerCase() === normalizedEmail
+      && String(span.sourceText || '').toLowerCase().includes(normalizedEmail);
+    return emailInSpan || emailMatchesField;
   });
 }
 
