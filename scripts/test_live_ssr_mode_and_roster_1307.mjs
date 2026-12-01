@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { embedderForHarnessLiveTest } from './customer_suite/ssr/embedder.mjs';
 import { customerAskFromEnv } from './harness/customer-live.mjs';
 import { collectLiveSsrCheckpoint, createLiveSsrRespond } from './harness/live-ssr.mjs';
 import { createLiveSsrHarness } from './harness/live-ssr-harness.mjs';
@@ -118,10 +119,12 @@ try {
     origin: 'https://vacation-staging.timesyncher.com',
     fetchImpl: globalThis.fetch,
     replyBackend: 'trip_state',
+    embedder: embedderForHarnessLiveTest(),
   });
   await finalizeLiveSsr({ ok: true, detail: 'shown' });
   assert.equal(modelRequests.length, 3);
   assert.ok(modelRequests.every((req) => req.mode === 'ssr_survey' && req.isFirstTurn === false && req.index === 2 && req.transcript.length === 4));
+  assert.deepEqual(adminArtifacts.errors, []);
   assert.deepEqual(uploadedArtifacts.map((row) => row.artifact), ['feedback']);
 } finally {
   await new Promise((resolve) => modelServer.close(resolve));

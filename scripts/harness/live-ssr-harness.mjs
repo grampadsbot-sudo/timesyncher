@@ -28,7 +28,7 @@ export async function primeLiveSsr({ liveCustomer, story, ready, bannedHosts, cu
 export function createLiveSsrHarness({
   liveCustomer, liveSsrRespond, ssrReactions, adminArtifacts, story, played, tripId,
   putArtifact, outDir, recordArtifactFailure, stampLivePdf, storedTranscript,
-  created, secrets, origin, fetchImpl, replyBackend,
+  created, secrets, origin, fetchImpl, replyBackend, embedder,
 }) {
   async function finalizeLiveSsr(keepsakeDecision) {
     if (!liveCustomer || !liveSsrRespond) return null;
@@ -57,6 +57,7 @@ export function createLiveSsrHarness({
         storyId: story.story_id,
         customerName: story.customer?.name || '',
         reactions: ssrReactions,
+        ...(embedder ? { embedder } : {}),
       });
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(path.join(outDir, 'ssr-receipt.json'), `${JSON.stringify({ reactions: ssrReactions, ssr }, null, 2)}\n`);
