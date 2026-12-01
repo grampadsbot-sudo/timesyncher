@@ -3,7 +3,12 @@ import path from 'node:path';
 import { STAGING_HARNESS_ORIGIN } from './env.mjs';
 import { resolvePlaywright } from './live-outputs.mjs';
 import { assertThrowaway, isHarnessTag } from './protected.mjs';
-import { saveReviewArtifact, saveReviewResults } from '../../src/vacation/vk-admin-review-storage.mjs';
+import {
+  saveCustomerConversationManagerArtifact,
+  saveFeedbackArtifact,
+  saveReviewArtifact,
+  saveReviewResults,
+} from '../../src/vacation/vk-admin-review-storage.mjs';
 
 export function createAdminArtifactWriter({ origin, login, fetchImpl, harnessVacation }) {
   if (origin !== STAGING_HARNESS_ORIGIN) throw new Error('admin artifact uploads require the staging admin host');
@@ -35,6 +40,8 @@ export function createAdminArtifactWriter({ origin, login, fetchImpl, harnessVac
       const [owned] = await db`select id from trips where id = ${tripId} and metadata->>'harnessTag' = ${tag}`;
       if (!owned) throw new Error('artifact upload requires the current harness vacation');
       const saved = artifact === 'review' ? await saveReviewResults(openStore(), tripId, bytes)
+        : artifact === 'customer-conversation-manager' ? Boolean(await saveCustomerConversationManagerArtifact(openStore(), tripId, bytes))
+        : artifact === 'feedback' ? await saveFeedbackArtifact(openStore(), tripId, bytes)
         : await saveReviewArtifact(openStore(), tripId, artifact, bytes.toString('base64'));
       if (!saved) throw new Error('invalid admin artifact');
       return;
@@ -47,7 +54,9 @@ export function createAdminArtifactWriter({ origin, login, fetchImpl, harnessVac
     const response = await fetchImpl(endpoint, {
       method: 'PUT', headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify(
-        artifact === 'review' || artifact === 'feedback' ? bytes : { data: bytes.toString('base64') },
+        artifact === 'review' || artifact === 'feedback' || artifact === 'customer-conversation-manager'
+          ? bytes
+          : { data: bytes.toString('base64') },
       ),
       redirect: 'manual', signal: AbortSignal.timeout(30000),
     });

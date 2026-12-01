@@ -13,8 +13,10 @@ import {
 } from '../src/vacation/vk-admin-review-data.mjs';
 import { feedbackRollupRows } from '../src/vacation/vk-admin-feedback.mjs';
 import {
-  artifactType, listNotes, listReviewArtifacts, listTravelSummarySnapshots, loadFeedbackArtifact, loadNoteFile, travelSummaryTiming,
-  loadReviewArtifact, noteFromBody, notesPath, presentNote, saveFeedbackArtifact, saveReviewArtifact,
+  artifactType, listNotes, listReviewArtifacts, listTravelSummarySnapshots,
+  loadCustomerConversationManagerArtifact, loadFeedbackArtifact, loadNoteFile, travelSummaryTiming,
+  loadReviewArtifact, noteFromBody, notesPath, presentNote,
+  saveCustomerConversationManagerArtifact, saveFeedbackArtifact, saveReviewArtifact,
   saveReviewResults, saveWelcome, vkAdminStorage,
 } from '../src/vacation/vk-admin-review-storage.mjs';
 import { adminViewsStatus } from '../src/vacation/vk-admin-views.mjs';
@@ -199,13 +201,35 @@ async function handleArtifacts(req, res, env, db, getStore, tripId, artifact, ca
     });
     if (!vacation) return notFound(res);
     const snapshots = await listTravelSummarySnapshots(db, vacation);
+    const customerManager = vacation.isTest
+      ? await loadCustomerConversationManagerArtifact(getStore(), tripId)
+      : null;
     return send(res, 200, {
       ok: true,
       snapshots,
       capabilities: vacation.capabilities,
       timing: travelSummaryTiming(vacation, snapshots),
       admin_views: adminViewsStatus(vacation, snapshots),
+      ...(customerManager?.snapshots?.length ? { customerManagerSnapshots: customerManager.snapshots } : {}),
     });
+  }
+  if (artifact === 'customer-conversation-manager') {
+    if (!['GET', 'POST', 'PUT'].includes(req.method)) return methodNotAllowed(res);
+    const vacation = await findVkAdminVacation(db, tripId, { includeFixtures });
+    if (!vacation) return notFound(res);
+    if (!vacation.isTest) {
+      return send(res, 403, { ok: false, error: 'captures require a test vacation' });
+    }
+    const store = getStore();
+    if (req.method === 'GET') {
+      const payload = await loadCustomerConversationManagerArtifact(store, tripId);
+      return send(res, 200, { ok: true, snapshots: payload?.snapshots || [] });
+    }
+    if (!jsonRequest(req)) return send(res, 415, { ok: false, error: 'JSON required' });
+    const body = await readBody(req);
+    const saved = await saveCustomerConversationManagerArtifact(store, tripId, body);
+    if (!saved) return send(res, 400, { ok: false, error: 'invalid artifact' });
+    return send(res, 200, { ok: true, snapshots: saved.snapshots });
   }
   const type = artifact ? artifactType(artifact) : '';
   const review = artifact === 'review' && req.method === 'PUT';

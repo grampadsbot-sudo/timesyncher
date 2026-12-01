@@ -263,6 +263,7 @@ export function liveOptions(env = process.env) {
           liveCustomer,
           continueOnTurnFailure: options.continueOnTurnFailure === true,
           customerAsk: customerAskFromEnv(ready, bannedHosts),
+          putArtifact,
           maxTurns: maxTurnsForStory(story, ready.VK_TEST_MAX_TURNS != null ? ready : process.env),
         }),
       });

@@ -50,6 +50,9 @@ export function vkAdminStorage(env) {
 }
 
 const MAX_BYTES = 3 * 1024 * 1024;
+const CUSTOMER_MANAGER_ARTIFACT = 'customer-conversation-manager';
+const CUSTOMER_MANAGER_SCHEMA = 'vk-admin-customer-conversation-manager/v1';
+const CUSTOMER_MANAGER_MAX_BYTES = 512000;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const pdf = Buffer.from('%PDF-');
@@ -143,12 +146,13 @@ function artifactPath(vacationId, artifact) {
 export function artifactType(artifact) {
   if (/^turn-[1-5]$/.test(artifact) || onboardingCaptureTag(artifact)) return 'image/png';
   if (artifact === 'dialog-pdf' || artifact === 'keepsake-pdf') return 'application/pdf';
-  if (artifact === 'feedback') return 'application/json';
+  if (artifact === 'feedback' || artifact === CUSTOMER_MANAGER_ARTIFACT) return 'application/json';
   return '';
 }
 
 export async function saveReviewArtifact(store, vacationId, artifact, data) {
   if (artifact === 'feedback') return saveFeedbackArtifact(store, vacationId, data);
+  if (artifact === CUSTOMER_MANAGER_ARTIFACT) return Boolean(await saveCustomerConversationManagerArtifact(store, vacationId, data));
   const bytes = readBase64(data);
   const type = artifactType(artifact);
   const signature = type === 'application/pdf' ? pdf : png;
@@ -168,6 +172,60 @@ export async function saveFeedbackArtifact(store, vacationId, payload) {
 export async function loadFeedbackArtifact(store, vacationId) {
   const file = await store.getJson(artifactPath(vacationId, 'feedback'));
   return file && typeof file === 'object' && file.schema === 'vk-admin-feedback/v1' ? file : null;
+}
+
+function normalizeCustomerManagerSnapshot(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const nested = raw.snapshot || raw.customer_manager || raw.customerManager || raw.customer_conversation_manager;
+  const source = nested && typeof nested === 'object' && !Array.isArray(nested) ? nested : raw;
+  const turn = Number(source.turn ?? source.turnNumber ?? raw.turn ?? raw.turnNumber);
+  if (!Number.isInteger(turn) || turn < 1) return null;
+  const hasMode = typeof source.mode === 'string' && source.mode.trim().length > 0;
+  const hasGoals = Array.isArray(source.goals);
+  const hasSentiment = Boolean(source.sentiment && typeof source.sentiment === 'object' && !Array.isArray(source.sentiment));
+  if (!hasMode && !hasGoals && !hasSentiment) return null;
+  const turnId = typeof source.turnId === 'string' && source.turnId
+    ? source.turnId
+    : (typeof raw.turnId === 'string' && raw.turnId ? raw.turnId : undefined);
+  return {
+    ...source,
+    turn,
+    ...(turnId ? { turnId } : {}),
+  };
+}
+
+export async function loadCustomerConversationManagerArtifact(store, vacationId) {
+  const file = await store.getJson(artifactPath(vacationId, CUSTOMER_MANAGER_ARTIFACT));
+  return file && typeof file === 'object' && file.schema === CUSTOMER_MANAGER_SCHEMA && Array.isArray(file.snapshots)
+    ? file
+    : null;
+}
+
+export async function saveCustomerConversationManagerArtifact(store, vacationId, payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const byTurn = new Map();
+  if (Array.isArray(payload.snapshots)) {
+    if (!payload.snapshots.length) return null;
+    for (const item of payload.snapshots) {
+      const normalized = normalizeCustomerManagerSnapshot(item);
+      if (!normalized) return null;
+      byTurn.set(normalized.turn, normalized);
+    }
+  } else {
+    const normalized = normalizeCustomerManagerSnapshot(payload);
+    if (!normalized) return null;
+    const existing = await loadCustomerConversationManagerArtifact(store, vacationId);
+    for (const item of existing?.snapshots || []) {
+      const prior = normalizeCustomerManagerSnapshot(item);
+      if (prior) byTurn.set(prior.turn, prior);
+    }
+    byTurn.set(normalized.turn, normalized);
+  }
+  const snapshots = [...byTurn.values()].sort((a, b) => a.turn - b.turn);
+  const doc = { schema: CUSTOMER_MANAGER_SCHEMA, snapshots };
+  if (Buffer.byteLength(JSON.stringify(doc)) > CUSTOMER_MANAGER_MAX_BYTES) return null;
+  await store.putJson(artifactPath(vacationId, CUSTOMER_MANAGER_ARTIFACT), doc);
+  return doc;
 }
 
 export async function loadReviewArtifact(store, vacationId, artifact) {

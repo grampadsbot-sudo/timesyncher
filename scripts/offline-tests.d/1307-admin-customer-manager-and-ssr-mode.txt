@@ -1,0 +1,2 @@
+scripts/test_live_ssr_mode_and_roster_1307.mjs
+scripts/test_vk_admin_customer_manager_1307.mjs

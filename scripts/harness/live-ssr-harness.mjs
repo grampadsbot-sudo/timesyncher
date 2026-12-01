@@ -28,16 +28,23 @@ export async function primeLiveSsr({ liveCustomer, story, ready, bannedHosts, cu
 export function createLiveSsrHarness({
   liveCustomer, liveSsrRespond, ssrReactions, adminArtifacts, story, played, tripId,
   putArtifact, outDir, recordArtifactFailure, stampLivePdf, storedTranscript,
-  created, secrets, origin, fetchImpl, replyBackend,
+  created, secrets, origin, fetchImpl, replyBackend, embedder,
 }) {
   async function finalizeLiveSsr(keepsakeDecision) {
     if (!liveCustomer || !liveSsrRespond) return null;
     const keepsakeStatus = keepsakeDecision?.ok === true ? 'shown' : 'skipped';
     const keepsakeNote = keepsakeDecision?.detail || '';
+    const conversationTranscript = Array.isArray(played?.customerTurns) && played.customerTurns.length
+      ? played.customerTurns
+      : (Array.isArray(storedTranscript?.turns) ? storedTranscript.turns : []);
+    const conversationState = {
+      transcript: conversationTranscript,
+      travelSummary: played?.travelSummary ?? null,
+    };
     for (const [checkpointId, extra] of [
-      ['after_keepsake', { keepsakeStatus, keepsakeNote }],
-      ['pricing_10', {}],
-      ['pricing_17', {}],
+      ['after_keepsake', { keepsakeStatus, keepsakeNote, ...conversationState }],
+      ['pricing_10', { ...conversationState }],
+      ['pricing_17', { ...conversationState }],
     ]) {
       try {
         ssrReactions.push(await collectLiveSsrCheckpoint(checkpointId, liveSsrRespond, extra));
@@ -50,6 +57,7 @@ export function createLiveSsrHarness({
         storyId: story.story_id,
         customerName: story.customer?.name || '',
         reactions: ssrReactions,
+        ...(embedder ? { embedder } : {}),
       });
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(path.join(outDir, 'ssr-receipt.json'), `${JSON.stringify({ reactions: ssrReactions, ssr }, null, 2)}\n`);

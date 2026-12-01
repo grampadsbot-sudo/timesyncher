@@ -55,6 +55,34 @@
 .admin-note { overflow-wrap: anywhere; }
 .admin-note-files a { color: inherit; text-decoration: underline; }
 .admin-travel { max-width: 660px; margin-inline: auto; padding: 12px 16px 16px; }
+.admin-travel-has-customer-manager { max-width: 1200px; }
+.admin-travel-panel-toggle { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.admin-travel-panel-toggle button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.admin-travel-panel-toggle button[aria-pressed="true"] { background: var(--soft); border-color: var(--blue); color: var(--blue); }
+.admin-travel-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.admin-travel-col { min-width: 0; }
+.admin-travel-compare[data-travel-panel-mode="app"] .admin-travel-col-customer { display: none; }
+.admin-travel-compare[data-travel-panel-mode="customer"] .admin-travel-col-app { display: none; }
+@media (min-width: 900px) {
+  .admin-travel-panel-toggle { display: none; }
+  .admin-travel-compare { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .admin-travel-compare[data-travel-panel-mode="app"] .admin-travel-col-customer,
+  .admin-travel-compare[data-travel-panel-mode="customer"] .admin-travel-col-app { display: block; }
+}
+.admin-customer-manager h2 { margin: 0; font-size: 1rem; }
+.admin-cm-mode[data-cm-mode="ssr_survey"] { background: #eef4ff; color: #1d4ed8; }
+.admin-cm-mode[data-cm-mode="mid_trip_change"] { background: #fff8e1; color: #7a4f01; }
+.admin-cm-goal[data-cm-goal-status="satisfied"] .admin-cm-goal-status { background: #e8f5e9; color: #1b5e20; }
+.admin-cm-goal[data-cm-goal-status="in_progress"] .admin-cm-goal-status { background: #eef4ff; color: #1d4ed8; }
+.admin-cm-goal[data-cm-goal-status="blocked"] .admin-cm-goal-status,
+.admin-cm-warn { background: #ffebee; color: #b71c1c; }
+.admin-cm-sentiment[data-cm-sentiment="positive"] { background: #e8f5e9; color: #1b5e20; }
+.admin-cm-sentiment[data-cm-sentiment="mildly_frustrated"] { background: #fff8e1; color: #7a4f01; }
+.admin-cm-sentiment[data-cm-sentiment="frustrated"],
+.admin-cm-sentiment[data-cm-sentiment="very_frustrated"] { background: #ffebee; color: #b71c1c; }
+.admin-cm-details { min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.admin-cm-details summary { padding: 10px 12px; cursor: pointer; font-size: 0.875rem; }
+.admin-cm-log { padding: 0 12px 12px; }
 .admin-travel-scrubber { display: grid; grid-template-columns: auto 44px minmax(0, 1fr) 44px auto; gap: 8px; align-items: center; font-size: 0.875rem; }
 .admin-travel-scrubber label { font-weight: 700; }
 .admin-travel-scrubber button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }

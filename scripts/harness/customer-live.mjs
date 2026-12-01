@@ -14,8 +14,9 @@ export function formatCustomerTranscript(turns, { maxTurns = TRANSCRIPT_MAX_TURN
   const capTurns = Math.max(1, Number(maxTurns) || TRANSCRIPT_MAX_TURNS);
   const capChars = Math.max(40, Number(maxChars) || TRANSCRIPT_MAX_CHARS);
   return turns
+    .filter((turn) => turn?.role !== 'system' && turn?.speaker !== 'system' && turn?.direction !== 'system')
     .map((turn) => ({
-      role: turn?.role === 'app' ? 'app' : 'customer',
+      role: turn?.role === 'app' || turn?.speaker === 'app' || turn?.direction === 'outbound' ? 'app' : 'customer',
       text: String(turn?.text ?? turn?.body ?? '').trim().slice(0, capChars),
     }))
     .filter((turn) => Boolean(turn.text))
@@ -24,6 +25,20 @@ export function formatCustomerTranscript(turns, { maxTurns = TRANSCRIPT_MAX_TURN
 
 const CUSTOMER_DISCLOSURE_INSTRUCTIONS =
   'Use the prior customer turns as the only record of what you have told the app. A question quoting the app is not a disclosure. If the latest app reply asserts a name, age, or roster fact you have not disclosed, question how it knows in your own words. Do not confirm, use as true, or supply that fact on this turn. Address the unsupported claim before pursuing the goal.';
+
+function cleanCustomerPartyMember(person) {
+  if (!person || typeof person !== 'object') return person;
+  const { payer: _payer, ...rest } = person;
+  return rest;
+}
+
+function stripGoalJargon(text) {
+  return String(text || '')
+    .replace(/\bTrip State\b/gi, 'vacation plan')
+    .replace(/\bpayer[-_\s]?owner\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 export function personaSeed(story) {
   const turns = Array.isArray(story?.turns) ? story.turns : [];
@@ -42,13 +57,13 @@ export function personaSeed(story) {
     customer: story?.customer || null,
     party: {
       primary: party.primary || null,
-      collaborators: Array.isArray(party.collaborators) ? party.collaborators : [],
+      collaborators: Array.isArray(party.collaborators) ? party.collaborators.map(cleanCustomerPartyMember) : [],
       kids: Array.isArray(party.kids) ? party.kids : (Array.isArray(party.preference_subjects) ? party.preference_subjects : []),
       viewers: Array.isArray(party.viewers) ? party.viewers : [],
-      editors: Array.isArray(party.editors) ? party.editors : [],
+      editors: Array.isArray(party.editors) ? party.editors.map(cleanCustomerPartyMember) : [],
     },
     goals: turns.map((turn) => {
-      const text = String(turn?.text || '');
+      const text = stripGoalJargon(turn?.text || '');
       return (privateParty ? text.replace(privateParty, '') : text).trim();
     }).filter(Boolean),
   };
@@ -102,12 +117,36 @@ export function isOddCustomerIndex(index, every = oddEvery()) {
   return Number(index) % every === every - 1;
 }
 
+export async function saveCustomerManagerSnapshot({
+  putArtifact, tripId, turn, snapshot, onError = null,
+} = {}) {
+  if (typeof putArtifact !== 'function' || !tripId || !snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return false;
+  }
+  const candidate = Number(turn ?? snapshot.turn);
+  const turnNumber = Number.isInteger(candidate) && candidate > 0 ? candidate : null;
+  if (!turnNumber) return false;
+  try {
+    await putArtifact(tripId, 'customer-conversation-manager', {
+      turn: turnNumber,
+      snapshot: { ...snapshot, turn: turnNumber },
+    });
+    return true;
+  } catch (error) {
+    if (typeof onError === 'function') onError(error);
+    return false;
+  }
+}
+
 export async function speakCustomer({
   persona, appReply = '', index = 0, transcript = [], travelSummary = null, ask, order,
-  goal: goalOverride, env = process.env,
+  goal: goalOverride, mode = null, tripId = '', putArtifact = null, onCustomerManagerError = null, env = process.env,
 } = {}) {
   const lane = customerLane(order);
-  if (isOddCustomerIndex(index, oddEvery(env))) return { ...oddCustomerTurn(index), lane: 'host', model: lane, cost: null };
+  const normalizedMode = typeof mode === 'string' && mode.trim() ? mode.trim() : null;
+  if (normalizedMode !== 'ssr_survey' && isOddCustomerIndex(index, oddEvery(env))) {
+    return { ...oddCustomerTurn(index), lane: 'host', model: lane, cost: null };
+  }
   if (typeof ask !== 'function') throw new Error('harness preflight missing HARNESS_CUSTOMER_MODEL_URL');
   const goal = String(goalOverride || '').trim()
     || persona?.goals?.[index]
@@ -116,7 +155,9 @@ export async function speakCustomer({
     || '';
   const priorTranscript = formatCustomerTranscript(transcript);
   const disclosure = disclosureContext(transcript);
-  const isFirstTurn = Number(index) === 0 && disclosure.customerTurns.length === 0;
+  const isFirstTurn = normalizedMode === 'ssr_survey'
+    ? false
+    : (Number(index) === 0 && disclosure.customerTurns.length === 0);
   const spoken = await ask({
     lane,
     persona: customerPersonaPayload(persona),
@@ -127,12 +168,31 @@ export async function speakCustomer({
     disclosure,
     isFirstTurn,
     travelSummary,
+    ...(normalizedMode ? { mode: normalizedMode } : {}),
   });
   const text = String(spoken?.text || '').trim();
   if (!text) throw new Error('refused: customer model returned no line');
   if (spoken?.url && hostIsBanned(spoken.url, loadBannedHosts())) throw new Error('refused: harness blocked a model host');
   if (persona?.goals?.includes(text)) throw new Error('refused: customer line replayed a seed');
-  return { kind: 'goal', text, lane, model: spoken.model || lane, cost: spoken.cost || null };
+  const rawManager = spoken?.customer_manager || spoken?.customerManager || spoken?.customer_conversation_manager || null;
+  const customerManager = rawManager && typeof rawManager === 'object' && !Array.isArray(rawManager) ? rawManager : null;
+  if (customerManager && putArtifact && tripId && normalizedMode !== 'ssr_survey') {
+    await saveCustomerManagerSnapshot({
+      putArtifact,
+      tripId,
+      turn: Number(index) + 1,
+      snapshot: customerManager,
+      onError: onCustomerManagerError,
+    });
+  }
+  return {
+    kind: 'goal',
+    text,
+    lane,
+    model: spoken.model || lane,
+    cost: spoken.cost || null,
+    ...(customerManager ? { customerManager, customer_manager: customerManager } : {}),
+  };
 }
 
 function laneRouterScript(env = process.env) {
@@ -176,14 +236,18 @@ export function customerAskFromEnv(env = process.env, hosts = loadBannedHosts(),
     disclosure = disclosureContext(transcript),
     isFirstTurn,
     travelSummary = null,
+    mode = null,
   } = {}) => {
     if (!url) throw new Error('harness preflight missing HARNESS_CUSTOMER_MODEL_URL');
     const banned = Array.isArray(hosts) ? hosts : loadBannedHosts();
     if (hostIsBanned(url, banned)) throw new Error('refused: harness blocked a model host');
     const priorTranscript = formatCustomerTranscript(transcript);
-    const firstTurn = typeof isFirstTurn === 'boolean'
-      ? isFirstTurn
-      : (Number(index) === 0 && !priorTranscript.some((turn) => turn.role === 'customer'));
+    const normalizedMode = typeof mode === 'string' && mode.trim() ? mode.trim() : null;
+    const firstTurn = normalizedMode === 'ssr_survey'
+      ? false
+      : (typeof isFirstTurn === 'boolean'
+        ? isFirstTurn
+        : (Number(index) === 0 && !priorTranscript.some((turn) => turn.role === 'customer')));
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -191,18 +255,29 @@ export function customerAskFromEnv(env = process.env, hosts = loadBannedHosts(),
         lane,
         persona: customerPersonaPayload(persona),
         destination: persona?.destination,
-        goal: [goal, disclosure.instructions].filter(Boolean).join('\n\n'),
+        goal: normalizedMode === 'ssr_survey'
+          ? String(goal || '').trim()
+          : [goal, disclosure.instructions].filter(Boolean).join('\n\n'),
         appReply,
         index,
         transcript: priorTranscript,
         disclosure,
         isFirstTurn: firstTurn,
         travelSummary: travelSummary ? travelSummaryValues(travelSummary) : null,
+        ...(normalizedMode ? { mode: normalizedMode } : {}),
       }),
       signal: AbortSignal.timeout(180000),
     });
     const body = await response.json().catch(() => ({}));
-    return { text: body.text || body.reply || '', model: body.model || lane, cost: body.cost || null, url };
+    const rawManager = body.customer_manager || body.customer_conversation_manager || body.customerManager || null;
+    const customerManager = rawManager && typeof rawManager === 'object' && !Array.isArray(rawManager) ? rawManager : null;
+    return {
+      text: body.text || body.reply || '',
+      model: body.model || lane,
+      cost: body.cost || null,
+      url,
+      ...(customerManager ? { customerManager, customer_manager: customerManager } : {}),
+    };
   };
 }
 

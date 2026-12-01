@@ -20,7 +20,7 @@ const REQUIRED = ['id', 'customer_label', 'party_type', 'party_detail', 'travele
   'length_days', 'budget_band', 'tech_comfort', 'planner', 'planner_device', 'test_coupon', 'payment_mode', 'is_edge_case'];
 const FEMALE = ['Maria', 'Grace', 'Nina', 'Laura', 'Hannah', 'Priya', 'Elena', 'Sofia', 'Claire', 'Rosa', 'Megan', 'Tessa', 'Ivy', 'Dana', 'Leah', 'Carmen'];
 const MALE = ['Daniel', 'Mateo', 'Luis', 'Owen', 'Raj', 'Ethan', 'Victor', 'Simon', 'Aaron', 'Felix', 'Noah', 'Peter', 'Hugo', 'Ben', 'Tomas', 'Kevin'];
-const NEUTRAL = ['Jordan', 'Casey', 'Riley', 'Morgan', 'Avery', 'Quinn', 'Rowan', 'Sky', 'Parker', 'Reese', 'Emerson', 'Blair'];
+const NEUTRAL = ['Jordan', 'Casey', 'Riley', 'Drew', 'Avery', 'Quinn', 'Rowan', 'Sky', 'Parker', 'Reese', 'Emerson', 'Blair'];
 const KIDS = ['Mia', 'Leo', 'Ava', 'Eli', 'Zoe', 'Max', 'Lily', 'Sam', 'Ruby', 'Finn', 'Nora', 'Jack', 'Iris', 'Theo'];
 const OTHER_SURNAMES = ['Hayes', 'Ortiz', 'Lane', 'Patton', 'Shaw', 'Rivera', 'Wells', 'Moreno', 'Chen', 'Doyle', 'Kerr', 'Baird'];
 const CHANGE_MIND_FALLBACK = { USA: 'Chicago', 'United Kingdom': 'Edinburgh', Canada: 'Toronto', Ireland: 'Dublin', Australia: 'Melbourne', 'New Zealand': 'Wellington' };
@@ -118,12 +118,49 @@ function rosterParty(entry) {
   const friends = entry.party_type === 'Friends group';
   const collaborators = Array.from({ length: adults - 1 }, (_, index) => ({
     name: `${pick(index % 2 ? FEMALE : MALE, entry.id + index * 3)} ${friends ? pick(OTHER_SURNAMES, entry.id + index) : surname}`,
-    payer: 'owner',
   }));
   const kids = ages.map((age, index) => ({ name: `${pick(KIDS, entry.id + index * 5)} ${surname}`, age }));
   const viewers = entry.id === 1 ? [{}] : [];
-  const editors = entry.id === 1 ? [{ name: 'Morgan Reed' }] : [];
+  const editors = [];
   return { collaborators, kids, viewers, editors };
+}
+
+function sanitizeCustomerPromptText(text) {
+  return String(text || '')
+    .replace(/\bTrip State\b/gi, 'vacation plan')
+    .replace(/\bpayer\s*(?:[-_=:]|\s)\s*owner\b/gi, '')
+    .replace(/\bMorgan\s+Reed\b/gi, '')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function sanitizeStoryParty(party) {
+  const source = party && typeof party === 'object' ? party : {};
+  const stripPayer = (person) => {
+    if (!person || typeof person !== 'object') return person;
+    const { payer: _payer, ...rest } = person;
+    return rest;
+  };
+  const notMorganReed = (person) => !/^morgan\s+reed$/i.test(String(person?.name || '').trim());
+  return {
+    ...source,
+    collaborators: (Array.isArray(source.collaborators) ? source.collaborators : []).filter(notMorganReed).map(stripPayer),
+    kids: Array.isArray(source.kids) ? source.kids : [],
+    viewers: Array.isArray(source.viewers) ? source.viewers : [],
+    editors: (Array.isArray(source.editors) ? source.editors : []).filter(notMorganReed).map(stripPayer),
+  };
+}
+
+function sanitizeStoryForCustomer(story) {
+  return {
+    ...story,
+    party: sanitizeStoryParty(story.party),
+    turns: (Array.isArray(story.turns) ? story.turns : []).map((turn) => ({
+      ...turn,
+      text: sanitizeCustomerPromptText(turn.text),
+    })),
+  };
 }
 
 function rosterDates(entry) {
@@ -271,7 +308,7 @@ export function rosterToStory(entry) {
     media_plan: '11-18-spec',
     ...(entry.id === 1 ? { max_turns: 50 } : {}),
   };
-  return story;
+  return sanitizeStoryForCustomer(story);
 }
 
 export function rampOrder(customers) {
@@ -303,7 +340,7 @@ export function storyForEntry(entry, arms, dialogStories = null) {
   const templated = rosterToStory(entry);
   const written = dialogStories?.get(templated.story_id);
   const base = written
-    ? { ...written, coupon: templated.coupon, roster: { ...templated.roster, source: 'stories-dir' }, media_plan: written.media_plan || templated.media_plan }
+    ? sanitizeStoryForCustomer({ ...written, coupon: templated.coupon, roster: { ...templated.roster, source: 'stories-dir' }, media_plan: written.media_plan || templated.media_plan })
     : templated;
   return { ...base, reply_backend: arms.get(entry.id) || 'openrouter' };
 }
