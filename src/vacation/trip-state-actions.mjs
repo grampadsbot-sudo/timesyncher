@@ -3,10 +3,12 @@ import { tripStateActionsEnabled } from './trip-state-actions-enabled.mjs';
 import { createTripStateActionStore } from './trip-state-action-store.mjs';
 import { digestTripState, readTripStateSite, tripStateBacking, tripStateSiteLocked, withoutPreviousSystemPlan } from './trip-state-action-site.mjs';
 import { authorizedActionIndex, actionFailure, systemPlanAllows, validateActionArguments, validTripStateId } from './trip-state-action-input.mjs';
-import { siteActionWriters } from './trip-state-action-writes.mjs';
+import { buildUndoSnapshot, siteActionWriters } from './trip-state-action-writes.mjs';
+import { normalizeSearchCategory, normalizeSearchCriteria, searchTripStatePlaces } from './trip-state-proactive-research.mjs';
+import { deriveTripStateSteering } from './trip-state-steering.mjs';
 
 const batchOps = new Set(['add_named_item', 'add_from_search', 'place_on_day', 'set_stay', 'set_time']);
-const topLevelOps = new Set([...batchOps, 'hold_invite', 'save_plan', 'invite_collaborator'].filter((op) => op !== 'set_time'));
+const topLevelOps = new Set([...batchOps, 'hold_invite', 'invite_collaborator', 'search_places', 'undo', 'save_plan']);
 const handleFields = ['item', 'hotel', 'replace_hotel'];
 
 function statusOf(op, receipt, turn, { result, detail, refs }, authority) {
@@ -15,12 +17,16 @@ function statusOf(op, receipt, turn, { result, detail, refs }, authority) {
 
 function capabilitiesFor(context, site, env, read, serviceAvailable = true) {
   const trip = site?.trip ?? context.trip;
+  const emailHeld = Boolean(context.emailHeld)
+    || (site
+      ? Object.values(site.invites || {}).some((row) => row?.status === 'held')
+      : (context.state.capabilities?.email === 'held'
+        || Object.values(context.state.saved?.invites || {}).some((row) => row?.status === 'held')));
   return tripStateCapabilities({
     env, trip, read, serviceAvailable, backing: site ? tripStateBacking(site.trip) : context.backing,
     grant: site ? 'owner' : context.grant,
     locked: site ? tripStateSiteLocked(site.trip) : context.locked,
-    emailHeld: context.emailHeld || context.state.capabilities?.email === 'held'
-      || Boolean(Object.keys(site?.invites || {}).length),
+    emailHeld,
     accessRights: context.state.capabilities?.access_rights,
     productFacts: context.state.capabilities?.product_facts,
   });
@@ -49,7 +55,7 @@ function withoutGoneAsks(state, saved, turn) {
   };
 }
 
-function publish(context, capabilities, saved, status, operations = [], action, promotions = []) {
+function publish(context, capabilities, saved, status, operations = [], action, promotions = [], extra = {}) {
   const { state, turn } = context;
   const actions = action ? [action] : [];
   const statuses = [status, ...operations];
@@ -57,27 +63,63 @@ function publish(context, capabilities, saved, status, operations = [], action, 
   const updated = (section, source) => ({ section, source, turn });
   const refreshed = saved?.read === 'current';
   const asks = refreshed ? withoutGoneAsks(state, saved, turn) : { answered: state.answered, open_asks: state.open_asks };
-  const candidates = { ...state.candidates };
+  const candidates = extra.candidates ? { ...extra.candidates } : { ...state.candidates };
   for (const id of promotions) delete candidates[id];
+  const nextResearch = extra.research || state.research;
   const proposalId = context.authority?.source === 'proposal' && context.authority.id;
   const accept = proposalId && status.op === 'save_plan' && ['applied', 'no_change'].includes(status.result)
     && state.proposals[proposalId]?.status === 'offered';
   const proposals = accept ? { ...state.proposals, [proposalId]: { ...state.proposals[proposalId], status: 'accepted' } } : state.proposals;
+  const rawSaved = saved || state.saved;
+  const proposedBy = (entry) => (entry?.proposed_by === 'customer' || entry?.proposed_by === 'system'
+    ? entry.proposed_by
+    : (entry?.via === 'customer_named' || entry?.via === 'chat_action' ? 'customer' : 'system'));
+  const nextSaved = state.saved?.travelers !== undefined && rawSaved
+    ? {
+      ...rawSaved,
+      travelers: rawSaved.travelers || state.saved.travelers || {},
+      items: Object.fromEntries(Object.entries(rawSaved.items || {}).map(([id, item]) => [id, { ...item, proposed_by: proposedBy(item) }])),
+      days: Object.fromEntries(Object.entries(rawSaved.days || {}).map(([id, day]) => [id, {
+        ...day,
+        assigned: (day.assigned || []).map((row) => ({ ...row, proposed_by: proposedBy(row) })),
+      }])),
+    }
+    : rawSaved;
+  const nextLastActions = [...state.last_actions, ...actions.filter((row) => !state.last_actions.some((old) => old.receipt === row.receipt))];
+  const nextToolStatus = [...state.tool_status.filter((entry) => !receipts.has(entry.receipt)), ...statuses];
+  const steering = refreshed || extra.candidates || extra.research
+    ? deriveTripStateSteering({
+      saved: nextSaved,
+      capabilities,
+      candidates,
+      research: nextResearch,
+      lastActions: nextLastActions,
+      toolStatus: nextToolStatus,
+      previousOpenAsks: asks.open_asks,
+      previousAnswered: asks.answered,
+      text: context.customerText || '',
+      turn,
+    })
+    : { open_asks: asks.open_asks, answered: asks.answered, next_steps: state.next_steps };
   const updates = [
     ...state.updates, updated('capabilities', 'registry'), updated('tool_status', 'tool_result'),
     ...(saved ? [updated('saved', 'reconcile')] : []),
     ...(action ? [updated('last_actions', 'tool_result')] : []),
     ...(promotions.length ? [updated('candidates', 'reconcile')] : []),
+    ...(extra.candidates ? [updated('candidates', 'vk_search')] : []),
+    ...(extra.research ? [updated('research', 'vk_search')] : []),
     ...(accept ? [updated('proposals', 'reconcile')] : []),
-    ...(asks.open_asks.length > state.open_asks.length ? [updated('open_asks', 'reconcile'), updated('answered', 'reconcile')] : []),
+    ...(digestTripState(steering.open_asks) !== digestTripState(state.open_asks) ? [updated('open_asks', 'reconcile')] : []),
+    ...(digestTripState(steering.answered) !== digestTripState(state.answered) ? [updated('answered', 'reconcile')] : []),
+    ...(digestTripState(steering.next_steps) !== digestTripState(state.next_steps) ? [updated('next_steps', 'planner')] : []),
   ];
-  const nextSaved = saved || state.saved;
   const account = state.account
     ? {
       ...state.account,
       invites: {
         ...state.account.invites,
         held: Object.values(nextSaved?.invites || {}).filter((row) => row?.status === 'held').length,
+        pending: Object.values(nextSaved?.invites || {}).filter((row) => row?.status === 'queued' || row?.status === 'sent').length,
         accepted: Object.values(nextSaved?.collaborators || {}).filter((row) => row?.status === 'active').length,
       },
     }
@@ -85,11 +127,15 @@ function publish(context, capabilities, saved, status, operations = [], action, 
   return {
     status, operations, actions,
     state: {
-      ...state, ...asks, phase: 'planning', updated_turn: turn, revision: state.revision + 1,
+      ...state,
+      open_asks: steering.open_asks,
+      answered: steering.answered,
+      next_steps: steering.next_steps,
+      phase: 'planning', updated_turn: turn, revision: state.revision + 1,
       ...(account ? { account } : {}),
-      saved: nextSaved, capabilities, candidates, proposals,
-      last_actions: [...state.last_actions, ...actions.filter((row) => !state.last_actions.some((old) => old.receipt === row.receipt))],
-      tool_status: [...state.tool_status.filter((entry) => !receipts.has(entry.receipt)), ...statuses],
+      saved: nextSaved, capabilities, candidates, research: nextResearch, proposals,
+      last_actions: nextLastActions,
+      tool_status: nextToolStatus,
       updates: [...new Map(updates.map((entry) => [digestTripState(entry), entry])).values()],
     },
   };
@@ -184,7 +230,16 @@ function planRecord(op, args, site, saved, context, receipt, signature) {
     .map((row) => [row.id, row.before]));
   const changes = Object.fromEntries([...refs].filter((ref) => digestTripState(before.get(ref) ?? null) !== proof[ref])
     .map((ref) => [ref, { before: before.get(ref) ?? null, after: after.get(ref) ?? null }]));
-  return { next, record: { ...planned, op, signature, proof, changes, order, turn: context.turn, ...(system ? { authority: 'system_plan' } : {}) } };
+  const changedRefs = Object.keys(changes);
+  const undo = changedRefs.length ? buildUndoSnapshot(site, next, changedRefs) : null;
+  return {
+    next,
+    record: {
+      ...planned, op, receipt, signature, proof, changes, order, turn: context.turn,
+      ...(undo ? { undo } : {}),
+      ...(system ? { authority: 'system_plan' } : {}),
+    },
+  };
 }
 
 function verifyRecord(record, saved, replay, op, args) {
@@ -192,8 +247,9 @@ function verifyRecord(record, saved, replay, op, args) {
   function verify(outcome) {
     if (!['applied', 'no_change'].includes(outcome.result)) return outcome;
     function matches(id) {
-      const target = actual.get(id);
-      if (!target || record.proof[id] !== digestTripState(target)) return false;
+      const target = actual.get(id) ?? null;
+      if (record.proof[id] !== digestTripState(target)) return false;
+      if (!target) return record.op === 'undo';
       const before = record.order?.[id];
       if (!before) return true;
       const rows = saved.days[target.day].assigned;
@@ -218,7 +274,100 @@ function verifyRecord(record, saved, replay, op, args) {
   return { outcome: repeated(original), children: children.map((child) => ({ ...child, outcome: repeated(child.outcome) })), mutations, promotions };
 }
 
-export function createTripStateActions({ env = process.env, store = createTripStateActionStore({ env }) } = {}) {
+export function createTripStateActions({
+  env = process.env,
+  store = createTripStateActionStore({ env }),
+  searchImpl = searchTripStatePlaces,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const receiptLog = new Map();
+  async function executeSearchPlaces({ context, args, receipt, initial, done }) {
+    const { tripId, turn, state } = context;
+    if (!validateActionArguments('search_places', args)) {
+      return done(actionFailure('needs_info', 'Supply area, category, and criteria for place search.'));
+    }
+    const area = typeof args.area === 'string' ? args.area.trim().slice(0, 280) : '';
+    const category = normalizeSearchCategory(args.category);
+    const criteria = normalizeSearchCriteria(args.criteria);
+    if (!area || !category || !criteria.length) {
+      return done(actionFailure('needs_info', 'Supply a valid area, category, and criteria for place search.'));
+    }
+    if (context.authority?.source === 'app_reply') {
+      return done(actionFailure('denied', 'This action needs matching authorization.'));
+    }
+    let site;
+    try {
+      site = await store.read(context);
+    } catch (error) {
+      return done(actionFailure('failed', error?.message || 'Unable to read site before place search.'), initial);
+    }
+    if (!site) {
+      const noGrant = capabilitiesFor({ ...context, grant: 'none' }, null, env, state.saved.read, store.available);
+      return done(actionFailure('denied', 'no_grant'), noGrant);
+    }
+    const capabilities = capabilitiesFor(context, site, env, 'current', store.available);
+    if (!capabilities.actions.search_places.enabled) {
+      return done(actionFailure('denied', capabilities.actions.search_places.reason), capabilities);
+    }
+    const currentSaved = readTripStateSite(site, state.saved, turn);
+    const searchKey = state.research?.key || `search-${digestTripState([tripId, area, category, criteria]).slice(0, 40)}`;
+    let researched;
+    try {
+      researched = await searchImpl({
+        area,
+        category,
+        criteria,
+        start: currentSaved.trip.start || '',
+        end: currentSaved.trip.end || '',
+        turn,
+        key: searchKey,
+        env,
+        fetchImpl,
+      });
+    } catch (error) {
+      const failedResearch = {
+        ...(state.research || { key: searchKey, state: 'failed', turn, areas: [], gaps: [] }),
+        key: searchKey,
+        state: 'failed',
+        turn,
+        areas: [...new Set([...(state.research?.areas || []), area])],
+        gaps: [...new Set([...(state.research?.gaps || []), `${category}: search unavailable`])],
+        provider_unavailable: true,
+      };
+      return publish(
+        context, capabilities, currentSaved,
+        statusOf('search_places', receipt, turn, actionFailure('failed', error?.message || 'Place search failed.')),
+        [], undefined, [], { research: failedResearch },
+      );
+    }
+    const foundCandidates = researched?.candidates && typeof researched.candidates === 'object' ? researched.candidates : {};
+    const foundIds = Object.keys(foundCandidates);
+    const mergedCandidates = { ...state.candidates, ...foundCandidates };
+    const mergedAreas = [...new Set([...(state.research?.areas || []), ...(researched?.research?.areas || []), area].filter(Boolean))];
+    const researchState = foundIds.length
+      ? (researched?.research?.gaps?.length ? 'partial' : 'complete')
+      : (researched?.research?.state === 'failed' ? 'failed' : 'empty');
+    const nextResearch = {
+      key: searchKey,
+      state: researchState,
+      turn,
+      areas: mergedAreas,
+      gaps: Array.isArray(researched?.research?.gaps) ? researched.research.gaps : [],
+      ...(researched?.research?.provider_unavailable ? { provider_unavailable: true } : {}),
+      ...(state.research?.build ? { build: state.research.build } : {}),
+    };
+    const outcome = foundIds.length
+      ? { result: 'found', detail: `Found ${foundIds.length} verified ${category} option${foundIds.length === 1 ? '' : 's'} in ${area}.`, refs: foundIds }
+      : researchState === 'failed'
+        ? actionFailure('failed', 'Place search provider was unavailable.')
+        : { result: 'empty', detail: `No verified ${category} options matched in ${area}.`, refs: [] };
+    return publish(
+      context, capabilities, currentSaved,
+      statusOf('search_places', receipt, turn, outcome),
+      [], undefined, [],
+      { research: nextResearch, candidates: mergedCandidates },
+    );
+  }
   return {
     capabilities: (context) => capabilitiesFor(context, null, env, context.state.saved.read, store.available),
     async read(context) {
@@ -242,6 +391,8 @@ export function createTripStateActions({ env = process.env, store = createTripSt
       if (!tripStateActionsEnabled({ env, trip: context.trip })) return done(actionFailure('denied', 'not_wired'));
       if (op === 'invite_collaborator' && initial.actions[op].reason === 'on_hold') return done(actionFailure('denied', 'on_hold'));
       if (store.available === false) return done(actionFailure('denied', 'service_unavailable'));
+      if (op === 'search_places') return executeSearchPlaces({ context, args, receipt, initial, done });
+      const execContext = { ...context, undoRecords: receiptLog };
       let observed, saved, committed, transactionError, replay = false, rejected;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
@@ -260,13 +411,14 @@ export function createTripStateActions({ env = process.env, store = createTripSt
               rejected = done(actionFailure('conflict', 'The site changed. Refresh the plan from the current trip.'), capabilities, before);
               return { record: null };
             }
-            return planRecord(op, args, site, before, context, receipt, signature);
+            return planRecord(op, args, site, before, execContext, receipt, signature);
           });
           if (rejected) return rejected;
           if (!committed) {
             const capabilities = capabilitiesFor({ ...context, grant: 'none' }, null, env, state.saved.read, store.available);
             return done(actionFailure('denied', 'no_grant'), capabilities);
           }
+          if (committed?.undo) receiptLog.set(receipt, structuredClone(committed));
           transactionError = null;
           break;
         } catch (error) {

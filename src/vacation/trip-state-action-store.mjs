@@ -1,5 +1,6 @@
 import { Pool } from '@neondatabase/serverless';
 import { getDatabaseUrl } from './db.mjs';
+import { digestTripState } from './trip-state-action-site.mjs';
 import { insertTripStateThing } from './trip-things.mjs';
 
 async function readSite(client, { tripId, actorId, requestId, operationKey }, lock = false) {
@@ -16,15 +17,28 @@ async function readSite(client, { tripId, actorId, requestId, operationKey }, lo
   const invites = Object.fromEntries((await client.query(
     'select id, record from vacation_trip_state_held_invites where trip_id = $1 order by id', [tripId],
   )).rows.map(({ id, record }) => [id, record]));
-  const record = (await client.query(
-    'select record from vacation_trip_state_action_receipts where trip_id = $1 and request_id = $2 and operation_key = $3',
-    [tripId, requestId, operationKey],
-  )).rows[0]?.record;
-  return { trip, things, invites, record };
+  const receiptRows = (await client.query(
+    'select request_id, operation_key, record from vacation_trip_state_action_receipts where trip_id = $1',
+    [tripId],
+  )).rows;
+  let record;
+  const receipts = {};
+  for (const row of receiptRows) {
+    if (row.request_id === requestId && row.operation_key === operationKey) record = row.record;
+    const id = row.record?.receipt || `r-${digestTripState([tripId, row.request_id, row.operation_key]).slice(0, 48)}`;
+    receipts[id] = row.record;
+  }
+  return { trip, things, invites, record, receipts };
 }
 
 async function writeSite(client, context, old, next, record) {
   const previousThings = new Map(old.things.map((row) => [row.id, row]));
+  const nextThingIds = new Set(next.things.map((row) => row.id));
+  for (const row of old.things) {
+    if (!nextThingIds.has(row.id)) {
+      await client.query('delete from trip_things where trip_id = $1 and id = $2', [context.tripId, row.id]);
+    }
+  }
   for (const row of next.things) {
     const previous = previousThings.get(row.id);
     if (previous && JSON.stringify(previous) === JSON.stringify(row)) continue;
@@ -42,6 +56,11 @@ async function writeSite(client, context, old, next, record) {
         metadata: row.metadata,
         source: row.source || 'customer',
       });
+    }
+  }
+  for (const id of Object.keys(old.invites)) {
+    if (!Object.hasOwn(next.invites, id)) {
+      await client.query('delete from vacation_trip_state_held_invites where trip_id = $1 and id = $2', [context.tripId, id]);
     }
   }
   for (const [id, invite] of Object.entries(next.invites)) {

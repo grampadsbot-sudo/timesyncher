@@ -2,6 +2,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { tripStateCapabilities } from './trip-state-action-registry.mjs';
 import { digestTripState, readTripStateSite, sanitizeCustomerTripTitle, tripStateBacking, tripStateSiteLocked } from './trip-state-action-site.mjs';
+import { deriveTripStateSteering } from './trip-state-steering.mjs';
 import { intId } from './intake-shared-trip.mjs';
 import schema from './trip-state.schema.json' with { type: 'json' };
 
@@ -368,7 +369,7 @@ function targetIndex(saved) {
 
 function verifiedTarget(targets, saved, record, ref) {
   const target = targets.get(ref);
-  if (!target) return false;
+  if (!target) return record.op === 'undo' && record.proof?.[ref] === digestTripState(null);
   const observed = digestTripState(target);
   const legacyTarget = structuredClone(target);
   if (legacyTarget.row) delete legacyTarget.row.proposed_by;
@@ -464,7 +465,14 @@ export function projectTripState({
     : (previous?.candidates || {});
   const hasNextSteps = Array.isArray(nextSteps) && nextSteps.length > 0 && nextSteps.length <= 3
     && nextSteps.every((step) => validStep(step));
-  const steps = hasNextSteps ? nextSteps : [{ kind: 'wait', task: 'Wait for the next request.', refs: [] }];
+  const steering = deriveTripStateSteering({
+    saved, capabilities, candidates: nextCandidates, research: measuredResearch,
+    lastActions: last_actions, toolStatus: tool_status,
+    previousOpenAsks: previous?.open_asks || [], previousAnswered: previous?.answered || [],
+    text, turn, explicitNextSteps: hasNextSteps ? nextSteps : null,
+  });
+  const steps = steering.next_steps.every((step) => validStep(step)) ? steering.next_steps
+    : [{ kind: 'ask', task: 'Ask the customer what to plan or update next.', refs: [] }];
   const updates = [
     { section: 'saved', source: 'site_read', turn },
     { section: 'capabilities', source: 'registry', turn },
@@ -474,12 +482,14 @@ export function projectTripState({
   if (Object.keys(newDisclosures).length) updates.push({ section: 'disclosed', source: 'customer_turn', turn });
   if (hasResearch) updates.push({ section: 'research', source: research.key ? 'vk_search' : 'planner', turn });
   if (hasCandidates) updates.push({ section: 'candidates', source: 'vk_search', turn });
-  if (hasNextSteps) updates.push({ section: 'next_steps', source: 'planner', turn });
+  if (digestTripState(steering.open_asks) !== digestTripState(previous?.open_asks || [])) updates.push({ section: 'open_asks', source: 'customer_turn', turn });
+  if (digestTripState(steering.answered) !== digestTripState(previous?.answered || [])) updates.push({ section: 'answered', source: 'reconcile', turn });
+  updates.push({ section: 'next_steps', source: 'planner', turn });
   return {
     version: '1.0', trip_id: trip.id, updated_turn: turn, revision, phase, capabilities, saved, disclosed,
     candidates: nextCandidates,
     research: measuredResearch,
-    proposals: previous?.proposals || {}, open_asks: previous?.open_asks || [], answered: previous?.answered || [],
+    proposals: previous?.proposals || {}, open_asks: steering.open_asks, answered: steering.answered,
     said: previous?.said || [], last_actions, tool_status,
     next_steps: steps,
     scope: { mode: 'full', omitted: {} }, updates,

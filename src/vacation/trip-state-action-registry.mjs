@@ -72,15 +72,28 @@ const definitions = {
   hold_invite: ['new', ['name', 'access']],
 };
 
+const WIRED_ACTIONS = new Set([
+  'set_time',
+  'undo',
+  'search_places',
+  'invite_collaborator',
+  'place_on_day',
+  'add_from_search',
+  'add_named_item',
+  'set_stay',
+  'save_plan',
+  'hold_invite',
+]);
+
 export function tripStateCapabilities({
   env, trip, backing, grant, locked, read, serviceAvailable, emailHeld, accessRights, productFacts,
 } = {}) {
   const actions = Object.fromEntries(Object.entries(definitions).map(([name, [wiring, requires]]) => {
     let reason = 'ready';
     if (name === 'invite_collaborator' && emailHeld) reason = 'on_hold';
-    else if (wiring !== 'new' || !tripStateActionsEnabled({ env, trip }) || backing !== 'intake') reason = 'not_wired';
+    else if (!WIRED_ACTIONS.has(name) || !tripStateActionsEnabled({ env, trip }) || backing !== 'intake') reason = 'not_wired';
     else if (locked) reason = 'trip_locked';
-    else if (grant !== 'owner' && (grant !== 'edit' || name === 'hold_invite')) reason = 'no_grant';
+    else if (grant !== 'owner' && (grant !== 'edit' || name === 'hold_invite' || name === 'invite_collaborator')) reason = 'no_grant';
     else if (serviceAvailable === false) reason = 'service_unavailable';
     else if (read !== 'current') reason = 'reader_unavailable';
     return [name, { wiring, requires: [...requires], enabled: reason === 'ready', reason }];

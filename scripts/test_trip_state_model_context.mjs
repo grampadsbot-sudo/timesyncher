@@ -156,7 +156,10 @@ try {
   const expectedEnabledTools = Object.entries(
     tripStateCapabilities({ env: {}, trip, backing: 'intake', grant: 'owner', locked: false, read: 'current' }).actions,
   ).filter(([, cap]) => cap.enabled).map(([name]) => name).sort();
-  assert.deepEqual(expectedEnabledTools, ['add_from_search', 'add_named_item', 'hold_invite', 'place_on_day', 'save_plan', 'set_stay']);
+  assert.deepEqual(expectedEnabledTools, [
+    'add_from_search', 'add_named_item', 'hold_invite', 'invite_collaborator',
+    'place_on_day', 'save_plan', 'search_places', 'set_stay', 'set_time', 'undo',
+  ]);
 
   const chatPayloads = [];
   const jevPayloads = [];
@@ -202,7 +205,7 @@ try {
 
   assert.deepEqual(
     enabledTripStateTools(tripStateCapabilities({ env: {}, trip, backing: 'intake', grant: 'edit', locked: false, read: 'current' })).map((t) => t.function.name),
-    ['add_from_search', 'add_named_item', 'place_on_day', 'save_plan', 'set_stay'],
+    ['add_from_search', 'add_named_item', 'place_on_day', 'save_plan', 'search_places', 'set_stay', 'set_time', 'undo'],
   );
   assert.deepEqual(enabledTripStateTools(tripStateCapabilities({ env: {}, trip, backing: 'intake', grant: 'owner', locked: true, read: 'current' })), []);
 

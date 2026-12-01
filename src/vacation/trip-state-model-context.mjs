@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { HOUSEHOLD_PLAN_YEAR_LINE } from './household-plan-year-copy.mjs';
 import { canonicalCollaboratorAccessFacts } from './reply-access-plan-context.mjs';
 import { assertTripState } from './trip-state-projector.mjs';
+import { classifyTripStateRewriteFailure } from './trip-state-rewrite-recovery.mjs';
 import { enabledTripStateTools } from './trip-state-tool-schemas.mjs';
 import { openRouterCachedSystemPart } from '../../scripts/openrouter-tier-provider.mjs';
 
-export { enabledTripStateTools };
+export { classifyTripStateRewriteFailure, enabledTripStateTools };
 
 export const TRIP_STATE_TARGET_TOKENS = 2400;
 export const TRIP_STATE_MAX_TOKENS = 4800;

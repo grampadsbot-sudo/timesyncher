@@ -186,11 +186,18 @@ function dialog(vacation, ledger, replyCosts = []) {
     if (fallback) legacy.set(turn.requestId ?? index, fallback);
     const charge = call || fallback;
     const cost = costs(charge ? [charge] : []);
+    const live = turn.payload?.liveTranscript && typeof turn.payload.liveTranscript === 'object'
+      ? turn.payload.liveTranscript
+      : {};
+    const rewriteFailReason = String(live.rewriteFailReason || '').trim();
+    const draftText = String(live.draftText || live.quality?.draft || '').trim();
     return {
       model: call?.model || turn.model || '',
       costs: cost,
       priced: Boolean(charge && !cost.unpriced),
       grade: adminReplyGrade(turn),
+      rewriteFailReason: rewriteFailReason || null,
+      draftText: draftText || null,
     };
   });
   return {
@@ -252,7 +259,11 @@ function tripRecordFromRow(row) {
 async function hasHeldInvites(db, tripId) {
   if (!db || !tripId) return false;
   try {
-    const rows = await db`select 1 from vacation_trip_state_held_invites where trip_id = ${tripId} limit 1`;
+    const rows = await db`
+      select 1 from vacation_trip_state_held_invites
+      where trip_id = ${tripId} and coalesce(record->>'status', 'held') = 'held'
+      limit 1
+    `;
     return rows.length > 0;
   } catch (error) {
     if (error?.code === '42P01') return false;
