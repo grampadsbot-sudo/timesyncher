@@ -174,7 +174,7 @@ async function openTravelSummaryFor(page, base, label, includeTest = false) {
   }
   await page.getByRole('button', { name: `Open ${label}`, exact: true }).click();
   await page.locator('#tripButton').click();
-  await page.getByRole('option', { name: 'Travel Summary', exact: true }).click();
+  await page.getByRole('option', { name: 'Vacation Summary', exact: true }).click();
 }
 
 process.env.VK_ADMIN_LOGIN = randomUUID();
@@ -253,4 +253,4 @@ try {
   await rm(stateDir, { recursive: true, force: true });
 }
 
-console.log('PASS VK admin Travel Summary capabilities registry binding and 390 px layout');
+console.log('PASS VK admin Vacation Summary capabilities registry binding and 390 px layout');

@@ -24,7 +24,7 @@ addFormats(ajv);
 const validate = ajv.compile(JSON.parse(file('../src/vacation/trip-state.schema.json')));
 const sha256 = (value) => createHash('sha256').update(String(value), 'utf8').digest('hex');
 
-const OFF_CHAT_BASELINE_HASH = '4f0e956df154b9b7790ffdedff7d739b81b67c42ae1d008b0a6802a42cf82256';
+const OFF_CHAT_BASELINE_HASH = '84996ae951f2fecc49acf783b2020b0b50a8b62f48234a05aa96ededcd8b1d06';
 const OFF_JEV_BASELINE_HASH = '6911ce7e3051f7ba7d2a2d6851a1c89a3e13e78d85c28cebb3bc108a5836a957';
 const BASE_INTENT = { intent: { asksPrice: false, asksAccess: false, pullsAccess: false, seats: [], ask: false } };
 const OFFLINE_ENV = { OPENROUTER_API_KEY: 'test-key-offline' };
@@ -83,7 +83,7 @@ async function withMockFetch(handler, fn) {
   assert.equal(sha256(offWithUnusedTrip[1].raw), OFF_JEV_BASELINE_HASH);
   assert.equal(
     sha256(replyRulesSystem({}, '', 'Spring trip', false, 'Please save Botanical Gardens.', { VK_TRIP_STATE_ACTIONS: '0' })),
-    '594a8536f299d10ae82d60a1329bcaf06ab04c3de6cd90efcd0091d759453d3d',
+    'efd0f387ec40b5ac33eebb2f8f1cd0e2a91eaf44d6d1829fa74d7a588b034bb3',
   );
 }
 

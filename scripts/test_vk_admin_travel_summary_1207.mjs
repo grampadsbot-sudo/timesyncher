@@ -198,8 +198,8 @@ await persistVacationAppCustomerTurn(async (strings) => {
 
 async function assertSummary(page, snapshot, turnNumber) {
   await page.locator('#tripButton').click();
-  const option = page.getByRole('option', { name: 'Travel Summary', exact: true });
-  assert.equal(await option.count(), 1, 'Travel Summary must be a dropdown option');
+  const option = page.getByRole('option', { name: 'Vacation Summary', exact: true });
+  assert.equal(await option.count(), 1, 'Vacation Summary must be a dropdown option');
   assert.equal(await option.getAttribute('aria-selected'), 'true');
   const optionLayout = await option.locator('b').evaluate((label) => {
     const text = document.createRange();
@@ -254,13 +254,13 @@ async function assertSummary(page, snapshot, turnNumber) {
   assert.equal(actual.turnId, snapshot.turnId);
   assert.equal(actual.value, turnNumber);
   assert.equal(actual.width, 390);
-  assert.deepEqual(actual.overflow, [], 'Travel Summary stored fields are not clipped');
-  assert.deepEqual(actual.wraps, [], 'Travel Summary controls fit on one line');
+  assert.deepEqual(actual.overflow, [], 'Vacation Summary stored fields are not clipped');
+  assert.deepEqual(actual.wraps, [], 'Vacation Summary controls fit on one line');
 }
 
 async function assertTurn(page, snapshot, number, rules) {
   await assertSummary(page, snapshot, number);
-  const view = page.getByRole('region', { name: 'Travel Summary' });
+  const view = page.getByRole('region', { name: 'Vacation Summary' });
   const rulesPanel = view.getByRole('region', { name: 'Model rules' });
   const sections = rulesPanel.locator('details');
   assert.equal(await view.locator('output').textContent(), `${number} / 3`);
@@ -296,25 +296,30 @@ const chromium = loadVkAdminPlaywright().chromium;
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const endpoint = `${server.base}/api/admin/customers/${tripId}/artifacts/travel-summary`;
+  const endpoint = `${server.base}/api/admin/customers/${tripId}/artifacts/vacation-summary`;
+  const legacyEndpoint = `${server.base}/api/admin/customers/${tripId}/artifacts/travel-summary`;
   assert.equal((await page.request.get(endpoint)).status(), 401);
+  assert.equal((await page.request.get(legacyEndpoint)).status(), 401);
   assert.ok((await page.request.post(`${server.base}/api/admin/session`, { data: { login: process.env.VK_ADMIN_LOGIN } })).ok());
   const detail = await page.request.get(`${server.base}/api/admin/customers/${tripId}`);
   assert.ok(detail.ok());
   assert.ok((await detail.json()).vacation.turns.every((turn) => !('modelRules' in turn) && !('modelRules' in turn.payload)));
-  const response = await page.request.get(endpoint);
-  assert.ok(response.ok());
-  assert.deepEqual((await response.json()).snapshots, [
+  const expectedResponseSnapshots = [
     { ...expectedSnapshots[0], modelRules: firstRules },
     { ...expectedSnapshots[1], modelRules: [] },
     { ...expectedSnapshots[2], modelRules: lastRules },
-  ]);
-  assert.equal((await page.request.put(endpoint, { data: { snapshots: [] } })).status(), 405);
+  ];
+  for (const url of [endpoint, legacyEndpoint]) {
+    const response = await page.request.get(url);
+    assert.equal(response.status(), 200);
+    assert.deepEqual((await response.json()).snapshots, expectedResponseSnapshots);
+    assert.equal((await page.request.put(url, { data: { snapshots: [] } })).status(), 405);
+  }
   await page.goto(`${server.base}/vacation-app/admin`);
   await page.getByRole('button', { name: 'Open Summary test account', exact: true }).click();
   await page.locator('#tripButton', { hasText: 'Summary test account' }).waitFor();
   await page.locator('#tripButton').click();
-  await page.locator('#vacationDropdown.open').getByRole('option', { name: 'Travel Summary', exact: true }).click();
+  await page.locator('#vacationDropdown.open').getByRole('option', { name: 'Vacation Summary', exact: true }).click();
   const slider = page.getByRole('slider', { name: 'Turn' });
   await slider.waitFor();
   const previous = page.getByRole('button', { name: 'Previous turn' });
@@ -343,11 +348,11 @@ try {
   await page.locator('[data-revision-trip-destination]').evaluate((field, value) => { field.textContent = value; }, expectedSnapshots[2].tripState.trip.destination);
   await page.locator('[data-view="travel-summary"]').evaluate((item) => item.remove());
   await assert.rejects(() => assertSummary(page, expectedSnapshots[2], 3),
-    (error) => error.message.startsWith('Travel Summary must be a dropdown option'));
+    (error) => error.message.startsWith('Vacation Summary must be a dropdown option'));
 } finally {
   await browser.close();
   await server.close();
   await rm(stateDir, { recursive: true, force: true });
 }
 
-console.log('PASS VK admin Travel Summary revision replay, model rules, and 390 px layout gates');
+console.log('PASS VK admin Vacation Summary revision replay, model rules, and 390 px layout gates');

@@ -192,7 +192,7 @@ async function handleNotes(req, res, env, db, getStore, [id, index]) {
 
 async function handleArtifacts(req, res, env, db, getStore, tripId, artifact, capabilitiesFn) {
   const includeFixtures = vkAdminIncludeFixtureRoster(req, env);
-  if (artifact === 'travel-summary') {
+  if (artifact === 'travel-summary' || artifact === 'vacation-summary') {
     if (req.method !== 'GET') return methodNotAllowed(res);
     const vacation = await findVkAdminVacation(db, tripId, {
       detail: true, includeModelRules: true, includeCapabilities: true, env, capabilities: capabilitiesFn, includeFixtures,

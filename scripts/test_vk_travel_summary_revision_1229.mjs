@@ -280,7 +280,7 @@ try {
   await page.goto(`${server.base}/vacation-app/admin`);
   await page.getByRole('button', { name: 'Open Revision 1229 Account', exact: true }).click();
   await page.locator('#tripButton').click();
-  await page.getByRole('option', { name: 'Travel Summary', exact: true }).click();
+  await page.getByRole('option', { name: 'Vacation Summary', exact: true }).click();
   await page.locator('[data-travel-revision]').waitFor();
 
   const readRenderedRevision = () => page.locator('.admin-travel').evaluate((view) => {
@@ -438,4 +438,4 @@ try {
   await rm(stateDir, { recursive: true, force: true });
 }
 
-console.log('PASS VK admin Travel Summary Trip State revision projection (#1229)');
+console.log('PASS VK admin Vacation Summary Trip State revision projection (#1229)');

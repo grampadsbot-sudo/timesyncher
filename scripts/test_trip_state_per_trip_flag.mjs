@@ -54,6 +54,6 @@ assert.deepEqual(bothOff.map(({ title }) => title), ['Willow Creek Trail', 'Mapl
 
 const promptHash = createHash('sha256')
   .update(replyRulesSystem({}, '', 'Spring trip', false, 'Please save Botanical Gardens.', { VK_TRIP_STATE_ACTIONS: '0' })).digest('hex');
-assert.equal(promptHash, '594a8536f299d10ae82d60a1329bcaf06ab04c3de6cd90efcd0091d759453d3d');
+assert.equal(promptHash, 'efd0f387ec40b5ac33eebb2f8f1cd0e2a91eaf44d6d1829fa74d7a588b034bb3');
 
 console.log('trip state per-trip flag tests passed');
