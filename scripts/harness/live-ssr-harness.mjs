@@ -34,10 +34,17 @@ export function createLiveSsrHarness({
     if (!liveCustomer || !liveSsrRespond) return null;
     const keepsakeStatus = keepsakeDecision?.ok === true ? 'shown' : 'skipped';
     const keepsakeNote = keepsakeDecision?.detail || '';
+    const conversationTranscript = Array.isArray(played?.customerTurns) && played.customerTurns.length
+      ? played.customerTurns
+      : (Array.isArray(storedTranscript?.turns) ? storedTranscript.turns : []);
+    const conversationState = {
+      transcript: conversationTranscript,
+      travelSummary: played?.travelSummary ?? null,
+    };
     for (const [checkpointId, extra] of [
-      ['after_keepsake', { keepsakeStatus, keepsakeNote }],
-      ['pricing_10', {}],
-      ['pricing_17', {}],
+      ['after_keepsake', { keepsakeStatus, keepsakeNote, ...conversationState }],
+      ['pricing_10', { ...conversationState }],
+      ['pricing_17', { ...conversationState }],
     ]) {
       try {
         ssrReactions.push(await collectLiveSsrCheckpoint(checkpointId, liveSsrRespond, extra));

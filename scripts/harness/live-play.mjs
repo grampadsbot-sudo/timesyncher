@@ -147,7 +147,7 @@ function initialOpenerTurns(body) {
     .filter((turn) => Boolean(turn.text));
 }
 
-export async function playCustomerTurns(story, { origin, token, tripId, fetchImpl, hosts, waitMs = 0, secrets = [], liveCustomer = false, customerAsk = null, customerLanes = null, maxTurns = 0, probeDelaysMs = null, sleepImpl = null, afterCustomerTurn = null, onTrip = null, continueOnTurnFailure = false }) {
+export async function playCustomerTurns(story, { origin, token, tripId, fetchImpl, hosts, waitMs = 0, secrets = [], liveCustomer = false, customerAsk = null, customerLanes = null, maxTurns = 0, probeDelaysMs = null, sleepImpl = null, afterCustomerTurn = null, onTrip = null, continueOnTurnFailure = false, putArtifact = null, onCustomerManagerError = null }) {
   const probeDelays = storedTurnProbeDelays(probeDelaysMs);
   const sleep = typeof sleepImpl === 'function' ? sleepImpl : (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
   const { allowed, send, sendTurn, webAccessToken } = liveTurnRequest({
@@ -234,7 +234,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       const customerStarted = Date.now();
       let spoken;
       try {
-        spoken = await speakCustomer({ persona, appReply: lastReply, index, transcript: priorForModel, travelSummary, ask: customerAsk, order: customerLanes });
+        spoken = await speakCustomer({ persona, appReply: lastReply, index, transcript: priorForModel, travelSummary, ask: customerAsk, order: customerLanes, tripId: currentTrip, putArtifact, onCustomerManagerError });
       } catch (error) {
         if (!continueOnTurnFailure || String(error?.message).startsWith('refused:')) throw error;
         return finish('customer-line-unavailable', { timings, storedTurns: seen, itineraryCount: items, tripId: currentTrip, shareToken, customerTurns });
@@ -243,7 +243,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
       customerCost = spoken.cost;
       customerModel = spoken.model;
       turn = { speaker: persona.name, modality: 'text', text: spoken.text, odd: spoken.kind !== 'goal' };
-      customerTurns.push({ role: 'customer', text: spoken.text, model: customerModel, cost: customerCost, odd: turn.odd === true });
+      customerTurns.push({ role: 'customer', text: spoken.text, model: customerModel, cost: customerCost, odd: turn.odd === true, ...(spoken.customerManager ? { customerManager: spoken.customerManager } : {}) });
     }
     const flagTurn = (reason, response) => {
       const detail = String(response?.body?.error || '');
@@ -488,6 +488,7 @@ export async function playCustomerTurns(story, { origin, token, tripId, fetchImp
     pricingReactionCaptured: pricingReactionCaptured(customerTurns),
     planningFallbacks: fallbackSummary(),
     rescuedTimeouts: rescuedSummary(),
+    travelSummary,
     hitTurnCap: liveCustomer && customerTurnCount >= limit,
   };
 }

@@ -15,7 +15,7 @@ window.startVkAdminReview = (() => {
   const state = { customers: new Map(), opened: [], recent: new Set(), details: new Map(), artifacts: new Map(),
     selection: null, view: 'all', feedbackRollup: null, feedbackRollupFailed: false, attachments: [],
     voiceMode: false, voiceArmed: false, sending: false, opening: false,
-    travelSummaries: new Map(), travelSummaryTurn: null,
+    travelSummaries: new Map(), travelSummaryTurn: null, travelSummaryPanel: 'both',
     showTestCustomers: false, hiddenTestCount: 0, loadingCustomers: false };
   let notesRequest = 0;
   let root;
@@ -338,12 +338,81 @@ window.startVkAdminReview = (() => {
     return `<section class="admin-travel-rules" aria-label="Model rules"><h2>Model rules</h2>${rules}</section>`;
   }
 
-  function travelSummaryContent(snapshot, capabilities) {
+  function customerManagerForTurn(snapshots, turnSnapshot) {
+    if (!Array.isArray(snapshots) || !snapshots.length || !turnSnapshot) return null;
+    if (turnSnapshot.turnId) {
+      const byId = snapshots.find((item) => item?.turnId && item.turnId === turnSnapshot.turnId);
+      if (byId) return byId;
+    }
+    return snapshots.find((item) => Number(item?.turn) === Number(turnSnapshot.turnNumber)) || null;
+  }
+
+  function customerManagerPanel(cm, turnNumber) {
+    if (!cm || typeof cm !== 'object') {
+      return `<article class="admin-travel-revision admin-customer-manager" data-customer-manager-panel="1" aria-label="Customer Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2 data-cm-title>Customer Conversation Manager</h2><div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(turnNumber)}</span></span></div></div></header><p class="admin-empty" role="status" data-customer-manager-empty="1">No customer manager snapshot was stored for this turn.</p></article>`;
+    }
+    const mode = String(cm.mode || 'planning');
+    const sent = cm.sentiment && typeof cm.sentiment === 'object' ? cm.sentiment : {};
+    const score = Number(sent.frustration_score);
+    const hasScore = sent.frustration_score != null && Number.isFinite(score);
+    const mood = String(sent.current || '');
+    const trend = String(sent.trend || '');
+    const focus = cm.active_focus && typeof cm.active_focus === 'object' ? cm.active_focus : null;
+    const goals = Array.isArray(cm.goals) ? cm.goals : [];
+    const gs = cm.goal_summary && typeof cm.goal_summary === 'object' ? cm.goal_summary : null;
+    const disclosed = Array.isArray(cm.disclosed_facts) ? cm.disclosed_facts : [];
+    const stillPrivate = Array.isArray(cm.still_private_facts) ? cm.still_private_facts : [];
+    const unconfirmed = Array.isArray(cm.unconfirmed_names) ? cm.unconfirmed_names : [];
+    const openComplaints = Array.isArray(cm.open_complaints) ? cm.open_complaints : [];
+    const unresolvedGripes = Array.isArray(cm.unresolved_gripes) ? cm.unresolved_gripes : [];
+    const retryCap = Number(cm.complaint_retry_cap);
+    const hasRetryCap = cm.complaint_retry_cap != null && Number.isFinite(retryCap);
+    const meta = `<div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(cm.turn ?? turnNumber)}</span></span><span class="admin-travel-pill admin-cm-mode" data-cm-mode="${safe(mode)}">${safe(mode)}</span>${cm.mode_reason ? `<span class="admin-travel-pill" data-cm-mode-reason>${safe(cm.mode_reason)}</span>` : ''}${mood ? `<span class="admin-travel-pill admin-cm-sentiment" data-cm-sentiment="${safe(mood)}">${safe(mood)}${hasScore ? ` ${safe(score)}/10` : ''}</span>` : ''}</div>`;
+    const focusMarkup = focus && (focus.label || focus.id)
+      ? `<dl class="admin-travel-facts" data-cm-focus><div><dt>Focus</dt><dd><strong data-cm-focus-label>${safe(focus.label || focus.id)}</strong>${focus.reason ? ` — <span data-cm-focus-reason>${safe(focus.reason)}</span>` : ''}</dd></div></dl>`
+      : '';
+    const goalsMarkup = goals.length
+      ? `<ul class="admin-travel-list" data-cm-goals>${goals.map((goal) => `<li class="admin-travel-row admin-cm-goal" data-cm-goal="${safe(goal.id)}" data-cm-goal-status="${safe(goal.status)}"><span class="admin-travel-pill admin-cm-goal-status" data-cm-goal-status-label>${safe(goal.status)}</span><span class="admin-travel-row-primary"><strong data-cm-goal-label>${safe(goal.label || goal.id)}</strong>${goal.evidence ? ` · <span data-cm-goal-evidence>${safe(goal.evidence)}</span>` : ''}</span></li>`).join('')}</ul>`
+      : '<p class="admin-empty" data-cm-goals-empty="1">No goals recorded.</p>';
+    const disclosedMarkup = disclosed.length
+      ? `<ul class="admin-travel-list" data-cm-disclosed>${disclosed.map((fact) => `<li class="admin-travel-row"><span class="admin-travel-row-primary" data-cm-disclosed-fact>${safe(fact)}</span></li>`).join('')}</ul>`
+      : '<p class="admin-empty" data-cm-disclosed-empty="1">None disclosed yet.</p>';
+    const privateMarkup = stillPrivate.length
+      ? `<ul class="admin-travel-list" data-cm-private>${stillPrivate.map((fact) => `<li class="admin-travel-row"><span class="admin-travel-row-primary" data-cm-private-fact>${safe(fact)}</span></li>`).join('')}</ul>`
+      : '<p class="admin-empty" data-cm-private-empty="1">None private.</p>';
+    const unconfirmedMarkup = unconfirmed.length
+      ? `<div class="admin-travel-sub" data-cm-unconfirmed><h3>Unconfirmed names</h3><ul class="admin-travel-list">${unconfirmed.map((name) => `<li class="admin-travel-row"><span class="admin-travel-pill admin-cm-warn" data-cm-unconfirmed-name>${safe(name)}</span></li>`).join('')}</ul></div>`
+      : '';
+    const openMarkup = openComplaints.length
+      ? `<div class="admin-travel-sub" data-cm-open-complaints><h3>Open complaints</h3><ul class="admin-travel-list">${openComplaints.map((item) => `<li class="admin-travel-row" data-cm-complaint><span class="admin-travel-row-primary" data-cm-complaint-topic>${safe(item.topic)}</span><span class="admin-travel-pill" data-cm-retry-count>${safe(item.attempts ?? 0)}/${safe(item.max_retries ?? (hasRetryCap ? retryCap : 0))}</span>${item.action ? `<span class="admin-travel-pill" data-cm-complaint-action>${safe(item.action)}</span>` : ''}</li>`).join('')}</ul></div>`
+      : '';
+    const unresolvedMarkup = unresolvedGripes.length
+      ? `<div class="admin-travel-sub" data-cm-unresolved-gripes><h3>Capped gripes</h3><ul class="admin-travel-list">${unresolvedGripes.map((item) => `<li class="admin-travel-row" data-cm-gripe><span class="admin-travel-row-primary" data-cm-gripe-topic>${safe(item.topic)}</span><span class="admin-travel-pill admin-cm-warn" data-cm-gripe-count>capped ${safe(item.attempts ?? 0)}/${safe(item.max_retries ?? (hasRetryCap ? retryCap : 0))}</span></li>`).join('')}</ul></div>`
+      : '';
+    const gripesBody = openMarkup || unresolvedMarkup
+      ? `${openMarkup}${unresolvedMarkup}`
+      : '<p class="admin-empty" data-cm-gripes-empty="1">No open gripes.</p>';
+    const sentimentFacts = [
+      mood ? `<div><dt>Mood</dt><dd data-cm-sentiment-current>${safe(mood)}</dd></div>` : '',
+      hasScore ? `<div><dt>Score</dt><dd data-cm-sentiment-score>${safe(score)} / 10</dd></div>` : '',
+      trend ? `<div><dt>Trend</dt><dd data-cm-sentiment-trend>${safe(trend)}</dd></div>` : '',
+    ].filter(Boolean).join('');
+    const sentimentLog = Array.isArray(sent.log) && sent.log.length
+      ? `<details class="admin-cm-details"><summary>Sentiment log (${safe(sent.log.length)})</summary><ul class="admin-travel-list admin-cm-log">${sent.log.map((entry) => `<li class="admin-travel-row"><span class="admin-travel-pill">t${safe(entry.turn)}</span><span class="admin-travel-pill">${safe(entry.sentiment)} ${safe(entry.frustration_score)}/10</span><span class="admin-travel-row-primary">${safe(entry.reason)}</span></li>`).join('')}</ul></details>`
+      : '';
+    return `<article class="admin-travel-revision admin-customer-manager" data-customer-manager-panel="1" aria-label="Customer Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2 data-cm-title>Customer Conversation Manager</h2>${meta}</div></header>${focusMarkup}<section class="admin-travel-section" aria-label="Goal checklist" data-cm-section="goals"><h2>Goal checklist${gs ? ` <span class="admin-travel-pill" data-cm-goal-summary>${safe(gs.satisfied ?? 0)}/${safe(gs.total ?? goals.length)}</span>` : ''}</h2>${goalsMarkup}</section><section class="admin-travel-section" aria-label="Disclosed vs. private facts" data-cm-section="facts"><h2>Disclosed vs. private facts</h2><div class="admin-travel-sub"><h3>Disclosed</h3>${disclosedMarkup}</div><div class="admin-travel-sub"><h3>Still private</h3>${privateMarkup}</div>${unconfirmedMarkup}</section><section class="admin-travel-section" aria-label="Open gripes and retries" data-cm-section="gripes"><h2>Open gripes &amp; retries${hasRetryCap ? ` <span class="admin-travel-pill" data-cm-retry-cap>cap ${safe(retryCap)}</span>` : ''}</h2>${gripesBody}</section><section class="admin-travel-section" aria-label="Sentiment" data-cm-section="sentiment"><h2>Sentiment</h2>${sentimentFacts ? `<dl class="admin-travel-facts" data-cm-sentiment-facts>${sentimentFacts}</dl>` : '<p class="admin-empty">No sentiment recorded.</p>'}${sentimentLog}</section><details class="admin-cm-details"><summary>Stored JSON for turn ${safe(cm.turn ?? turnNumber)}</summary><pre class="admin-travel-json" data-cm-json>${safe(JSON.stringify(cm, null, 2))}</pre></details></article>`;
+  }
+
+  function travelSummaryContent(snapshot, capabilities, customerManagerSnapshots) {
     const conversation = snapshot.conversationState;
-    return travelSummaryRevision(snapshot.tripState)
+    const appSummary = travelSummaryRevision(snapshot.tripState)
       + travelSummaryCapabilities(snapshot.tripState?.capabilities || capabilities)
       + (conversation ? `<section class="admin-travel-conversation" aria-label="Conversation management"><h2>Conversation management</h2><details><summary>Stored JSON for turn ${safe(snapshot.turnNumber)}</summary><pre class="admin-travel-json" data-conversation-json>${safe(JSON.stringify(conversation, null, 2))}</pre></details></section>` : '')
       + travelSummaryRules(snapshot);
+    if (!Array.isArray(customerManagerSnapshots) || !customerManagerSnapshots.length) return appSummary;
+    const panel = state.travelSummaryPanel || 'both';
+    const cm = customerManagerForTurn(customerManagerSnapshots, snapshot);
+    return `<div class="admin-travel-panel-toggle" role="group" aria-label="Comparison panels" data-travel-panel-toggle="1"><button type="button" data-travel-panel="both" aria-pressed="${panel === 'both'}">Both</button><button type="button" data-travel-panel="app" aria-pressed="${panel === 'app'}">App</button><button type="button" data-travel-panel="customer" aria-pressed="${panel === 'customer'}">Customer</button></div><div class="admin-travel-compare" data-travel-compare="1" data-travel-panel-mode="${safe(panel)}"><div class="admin-travel-col admin-travel-col-app" data-travel-col="app">${appSummary}</div><div class="admin-travel-col admin-travel-col-customer" data-travel-col="customer">${customerManagerPanel(cm, snapshot.turnNumber)}</div></div>`;
   }
 
   function travelTiming(timing) {
@@ -366,14 +435,15 @@ window.startVkAdminReview = (() => {
     const result = state.travelSummaries.get(vac.tripId);
     if (!result) return '<p class="admin-empty" role="status">Loading Vacation Summary…</p>';
     if (result.failed) return '<p class="admin-empty" role="status">Vacation Summary could not be loaded.</p>';
-    const { snapshots, capabilities, timing } = result;
+    const { snapshots, capabilities, timing, customerManagerSnapshots } = result;
+    const hasCustomerManager = Array.isArray(customerManagerSnapshots) && customerManagerSnapshots.length > 0;
     if (!snapshots.length) {
       return `<section class="admin-travel" aria-label="Vacation Summary"><p class="admin-empty" role="status">No customer turns recorded for this vacation.</p>${travelSummaryCapabilities(capabilities)}${travelTiming(timing)}</section>`;
     }
     const chosen = snapshots.findIndex(({ turnId }) => turnId === state.travelSummaryTurn);
     const index = chosen < 0 ? snapshots.length - 1 : chosen;
     const snapshot = snapshots[index];
-    return `<section class="admin-travel" aria-label="Vacation Summary">
+    return `<section class="admin-travel${hasCustomerManager ? ' admin-travel-has-customer-manager' : ''}" aria-label="Vacation Summary">
       <div class="admin-travel-scrubber">
         <label for="adminTravelTurn">Turn</label>
         <button type="button" data-travel-step="-1" aria-label="Previous turn"${index === 0 ? ' disabled' : ''}>${chevron}</button>
@@ -381,13 +451,13 @@ window.startVkAdminReview = (() => {
         <button type="button" data-travel-step="1" aria-label="Next turn"${index === snapshots.length - 1 ? ' disabled' : ''}>${chevron}</button>
         <output for="adminTravelTurn">${snapshot.turnNumber} / ${snapshots.length}</output>
       </div>
-      <div data-travel-snapshot="${safe(snapshot.turnId)}">${travelSummaryContent(snapshot, capabilities)}</div>
+      <div data-travel-snapshot="${safe(snapshot.turnId)}">${travelSummaryContent(snapshot, capabilities, customerManagerSnapshots)}</div>
       ${travelTiming(timing)}
     </section>`;
   }
 
   function selectTravelSummaryTurn(control, position) {
-    const { snapshots, capabilities } = state.travelSummaries.get(viewTrip());
+    const { snapshots, capabilities, customerManagerSnapshots } = state.travelSummaries.get(viewTrip());
     const snapshot = snapshots[position - 1];
     if (!snapshot) return;
     state.travelSummaryTurn = snapshot.turnId;
@@ -399,7 +469,7 @@ window.startVkAdminReview = (() => {
     view.querySelector('output').textContent = `${snapshot.turnNumber} / ${snapshots.length}`;
     const content = view.querySelector('[data-travel-snapshot]');
     content.dataset.travelSnapshot = snapshot.turnId;
-    content.innerHTML = travelSummaryContent(snapshot, capabilities);
+    content.innerHTML = travelSummaryContent(snapshot, capabilities, customerManagerSnapshots);
   }
 
   function scrubTravelSummary({ target: control }) {
@@ -500,7 +570,15 @@ window.startVkAdminReview = (() => {
   function handleClick(event) {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.dataset.travelStep) {
+    if (button.dataset.travelPanel) {
+      state.travelSummaryPanel = button.dataset.travelPanel;
+      const view = button.closest('.admin-travel');
+      const compare = view?.querySelector('[data-travel-compare]');
+      if (compare) compare.dataset.travelPanelMode = state.travelSummaryPanel;
+      view?.querySelectorAll('[data-travel-panel]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.travelPanel === state.travelSummaryPanel));
+      });
+    } else if (button.dataset.travelStep) {
       if (button.disabled) return;
       const slider = button.parentElement.querySelector('#adminTravelTurn');
       selectTravelSummaryTurn(slider, slider.valueAsNumber + Number(button.dataset.travelStep));
@@ -732,6 +810,7 @@ window.startVkAdminReview = (() => {
     state.selection = selection;
     state.view = selection ? (view || 'dialog') : 'all';
     state.travelSummaryTurn = null;
+    state.travelSummaryPanel = 'both';
     history.replaceState({ ...history.state, vkAdminSelection: selection }, '');
     if (sameCustomer) renderViewPane();
     else render();
