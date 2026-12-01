@@ -6,6 +6,7 @@ import { unjudgedReply } from './reply-quality-gate.mjs';
 import { storedReplyWhenSearchUnavailable } from './trip-state-search-unavailable-reply.mjs';
 import { sumModelCost, sumTurnCost } from './turn-cost.mjs';
 import { tripStateActionsEnabled } from './trip-state-actions-enabled.mjs';
+import { buildLiveToolCallExecution } from './trip-state-live-grounding.mjs';
 import { assertTripState } from './trip-state-projector.mjs';
 import {
   enabledTripStateTools,
@@ -126,37 +127,48 @@ async function runToolCalls({
     index += 1;
     const name = String(call?.function?.name || call?.name || '').trim();
     if (!enabledNames.has(name)) continue;
-    const args = parseToolArgs(call?.function?.arguments ?? call?.arguments);
-    if (!args) continue;
+    const rawArgs = parseToolArgs(call?.function?.arguments ?? call?.arguments);
+    if (!rawArgs) continue;
+    const turn = Number.isSafeInteger(tripStateActionContext.turn)
+      ? Math.max(tripStateActionContext.turn, currentState.updated_turn)
+      : currentState.updated_turn;
+    const preparedCall = tripStateActionContext.authority
+      ? { args: rawArgs, authority: tripStateActionContext.authority }
+      : buildLiveToolCallExecution({
+        op: name,
+        args: rawArgs,
+        state: currentState,
+        customerText: tripStateActionContext.customerText ?? customerTurn,
+        priorTurns: tripStateActionContext.priorTurns,
+        turn,
+      });
     const result = await tripStateActions.execute({
       context: {
         ...tripStateActionContext,
+        turn,
         state: currentState,
         siteRevision: currentState.saved.site_revision,
         operationKey: `${baseKey}-${index}`,
+        authority: preparedCall.authority,
       },
       op: name,
-      args,
+      args: preparedCall.args,
     });
     if (name === 'search_places') ranSearch = true;
     if (result?.state) currentState = result.state;
   }
   if (typeof tripStateStore?.prepare === 'function' && tripStateActionContext?.prepareArgs) {
+    const extraToolStatus = ranSearch
+      ? (currentState.tool_status || []).filter((row) => row.op === 'search_places')
+        .map(({ op, receipt, result, detail, refs, turn }) => ({ op, receipt, result, detail, refs, turn }))
+      : null;
     const prepared = await tripStateStore.prepare({
       ...tripStateActionContext.prepareArgs,
       phase: 'reply_ready',
-      ...(ranSearch ? { research: currentState.research, candidates: currentState.candidates } : {}),
+      replaceReady: true,
+      ...(ranSearch ? { research: currentState.research, candidates: currentState.candidates, extraToolStatus } : {}),
     });
-    if (prepared) {
-      if (!ranSearch) return pinTripStateContext(prepared, { customerTurn });
-      const parsed = JSON.parse(prepared.state_json);
-      const existing = new Set((parsed.tool_status || []).map((row) => row.receipt));
-      const extraStatus = (currentState.tool_status || []).filter((row) => row.op === 'search_places' && !existing.has(row.receipt));
-      if (!extraStatus.length) return pinTripStateContext(prepared, { customerTurn });
-      const merged = { ...parsed, tool_status: [...(parsed.tool_status || []), ...extraStatus] };
-      assertTripState(merged);
-      return pinTripStateContext(merged, { customerTurn });
-    }
+    if (prepared) return pinTripStateContext(prepared, { customerTurn });
   }
   const frozen = normalizeReadyState(currentState, previousSaved);
   assertTripState(frozen);

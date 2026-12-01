@@ -86,6 +86,7 @@ function askSatisfiedByTurn(ask, { saved, lastActions, toolStatus }) {
   if (TIME_RE.test(ask.text) && (ops.has('set_time') || ops.has('place_on_day'))) return 'Updated schedule timing.';
   if (INVITE_RE.test(ask.text) && (ops.has('hold_invite') || ops.has('invite_collaborator'))) return 'Updated collaborator invite status.';
   if (/\b(?:undo|revert)\b/i.test(ask.text) && ops.has('undo')) return 'Reverted the requested edit.';
+  if (/\b(?:remove|delete|drop|take\s+off|take\s+out|clear|unassign|cut|omit|exclude|skip|cancel|get\s+rid)\b/i.test(ask.text) && ops.has('remove_item')) return 'Removed the requested item from the itinerary.';
   if (ops.has('save_plan') && ACTION_ASK_RE.test(ask.text)) return 'Applied requested plan update.';
   return null;
 }

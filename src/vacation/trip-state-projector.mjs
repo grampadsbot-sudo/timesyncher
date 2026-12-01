@@ -1,8 +1,10 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { tripStateCapabilities } from './trip-state-action-registry.mjs';
+import { allowsRemovedTarget } from './trip-state-action-input.mjs';
 import { digestTripState, readTripStateSite, sanitizeCustomerTripTitle, tripStateBacking, tripStateSiteLocked } from './trip-state-action-site.mjs';
 import { deriveTripStateSteering } from './trip-state-steering.mjs';
+import { isGenericTravelerDescriptor } from './trip-state-traveler-filter.mjs';
 import { intId } from './intake-shared-trip.mjs';
 import schema from './trip-state.schema.json' with { type: 'json' };
 
@@ -285,7 +287,7 @@ function turnDisclosures({ classification, text, turn, savedTrip, previousTravel
     || classification.understanding?.intent?.pullsAccess;
   const relations = { owner: 'self', child: 'child', ...(accessRequest ? {} : { collaborator: null }) };
   const roster = (classification.roster || []).filter(({ role, name }) => Object.hasOwn(relations, role)
-    && typeof name === 'string' && name.trim() && request.includes(name.toLowerCase()));
+    && typeof name === 'string' && name.trim() && !isGenericTravelerDescriptor(name) && request.includes(name.toLowerCase()));
   const travelers = {};
   for (const entry of roster) {
     const name = entry.name.trim();
@@ -367,9 +369,9 @@ function targetIndex(saved) {
   return targets;
 }
 
-function verifiedTarget(targets, saved, record, ref) {
+function verifiedTarget(targets, saved, record, ref, entryOp) {
   const target = targets.get(ref);
-  if (!target) return record.op === 'undo' && record.proof?.[ref] === digestTripState(null);
+  if (!target) return allowsRemovedTarget(record, entryOp || record.op, ref) && record.proof?.[ref] === digestTripState(null);
   const observed = digestTripState(target);
   const legacyTarget = structuredClone(target);
   if (legacyTarget.row) delete legacyTarget.row.proposed_by;
@@ -389,7 +391,7 @@ function projectReceipts({ receipts, saved, tripId, requestId, turn }) {
     if (!actions.has(entry.op) || !entry.outcome) return;
     const { detail, result, refs } = entry.outcome;
     if (!Array.isArray(refs)) return;
-    const verified = [...new Set(refs)].filter((id) => verifiedTarget(targets, saved, record, id));
+    const verified = [...new Set(refs)].filter((id) => verifiedTarget(targets, saved, record, id, entry.op));
     const success = ['applied', 'no_change', 'partial'].includes(result);
     const status = {
       op: entry.op, receipt: entry.receipt, turn,

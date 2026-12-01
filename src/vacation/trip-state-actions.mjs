@@ -2,12 +2,12 @@ import { tripStateCapabilities } from './trip-state-action-registry.mjs';
 import { tripStateActionsEnabled } from './trip-state-actions-enabled.mjs';
 import { createTripStateActionStore } from './trip-state-action-store.mjs';
 import { digestTripState, readTripStateSite, tripStateBacking, tripStateSiteLocked, withoutPreviousSystemPlan } from './trip-state-action-site.mjs';
-import { authorizedActionIndex, actionFailure, systemPlanAllows, validateActionArguments, validTripStateId } from './trip-state-action-input.mjs';
+import { allowsRemovedTarget, authorizedActionIndex, actionFailure, systemPlanAllows, validateActionArguments, validTripStateId } from './trip-state-action-input.mjs';
 import { buildUndoSnapshot, siteActionWriters } from './trip-state-action-writes.mjs';
 import { normalizeSearchCategory, normalizeSearchCriteria, searchTripStatePlaces } from './trip-state-proactive-research.mjs';
 import { deriveTripStateSteering } from './trip-state-steering.mjs';
 
-const batchOps = new Set(['add_named_item', 'add_from_search', 'place_on_day', 'set_stay', 'set_time']);
+const batchOps = new Set(['add_named_item', 'add_from_search', 'place_on_day', 'remove_item', 'set_stay', 'set_time']);
 const topLevelOps = new Set([...batchOps, 'hold_invite', 'invite_collaborator', 'search_places', 'undo', 'save_plan']);
 const handleFields = ['item', 'hotel', 'replace_hotel'];
 
@@ -244,12 +244,12 @@ function planRecord(op, args, site, saved, context, receipt, signature) {
 
 function verifyRecord(record, saved, replay, op, args) {
   const actual = saved ? collectTargets(saved) : new Map();
-  function verify(outcome) {
+  function verify(outcome, verifiedOp = op) {
     if (!['applied', 'no_change'].includes(outcome.result)) return outcome;
     function matches(id) {
       const target = actual.get(id) ?? null;
       if (record.proof[id] !== digestTripState(target)) return false;
-      if (!target) return record.op === 'undo';
+      if (!target) return allowsRemovedTarget(record, verifiedOp, id);
       const before = record.order?.[id];
       if (!before) return true;
       const rows = saved.days[target.day].assigned;
@@ -260,7 +260,7 @@ function verifyRecord(record, saved, replay, op, args) {
     }
     return outcome;
   }
-  const children = record.children.map((child) => ({ ...child, outcome: verify(child.outcome) }));
+  const children = record.children.map((child) => ({ ...child, outcome: verify(child.outcome, child.op) }));
   const original = children.length ? summarizeBatch(children.map((child) => child.outcome)) : verify(record.outcome);
   const results = children.length ? children : [{ op, outcome: original, candidate: args?.candidate }];
   const mutations = results.filter((result) => result.outcome.result === 'applied').flatMap((result) => result.outcome.refs)

@@ -430,8 +430,55 @@ function undoAction(site, saved, context, args) {
   return changed(undo.refs);
 }
 
+function clearDanglingAnchors(site, removedIds) {
+  if (!removedIds.size) return;
+  for (const row of site.things) {
+    const occs = row.metadata?.tripState?.occurrences;
+    if (!Array.isArray(occs) || !occs.some((entry) => removedIds.has(entry.before))) continue;
+    row.metadata = {
+      ...row.metadata,
+      tripState: {
+        ...row.metadata.tripState,
+        occurrences: occs.map((entry) => {
+          if (!removedIds.has(entry.before)) return entry;
+          const { before, ...kept } = entry;
+          return kept;
+        }),
+      },
+    };
+  }
+}
+
+function removeItem(site, saved, context, args) {
+  const { item, day, occurrence } = args;
+  if (!Object.hasOwn(saved.items, item)) return needs('Identify an existing item on this trip to remove.');
+  if (day != null && !Object.hasOwn(saved.days, day)) return needs('Identify a day on this trip.');
+  if (occurrence != null && !validTripStateId(occurrence)) return needs('Identify an occurrence on this trip.');
+  const thing = storedThing(site, item);
+  if (!thing) return needs('Identify an existing item on this trip to remove.');
+  const rows = thing.metadata?.tripState?.occurrences || savedOccurrences(saved, item);
+  if (day != null || occurrence != null) {
+    const matched = rows.filter((entry) => (occurrence == null || entry.id === occurrence || entry.selector === occurrence)
+      && (day == null || entry.day === day));
+    if (!matched.length) return unchanged([item], item);
+    const removedIds = new Set(matched.map((entry) => entry.id));
+    const remaining = rows.filter((entry) => !removedIds.has(entry.id));
+    saveOccurrences(site, item, remaining);
+    if (thing.metadata?.tripState?.stay && !remaining.some((entry) => entry.role === 'check_in' || entry.role === 'check_out')) {
+      delete thing.metadata.tripState.stay;
+    }
+    clearDanglingAnchors(site, removedIds);
+    return changed([...removedIds], item);
+  }
+  const removedIds = new Set(savedOccurrences(saved, item).map((entry) => entry.id));
+  site.things = site.things.filter((row) => row !== thing);
+  clearDanglingAnchors(site, removedIds);
+  return changed([item, ...removedIds], item);
+}
+
 export const siteActionWriters = {
   place_on_day: visitOnDay,
+  remove_item: removeItem,
   set_time: (site, saved, context, args) => visitOnDay(site, saved, context, args, true),
   set_stay: saveStay,
   add_named_item: newNamedItem,

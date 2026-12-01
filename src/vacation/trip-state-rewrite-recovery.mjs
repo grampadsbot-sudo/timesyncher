@@ -4,7 +4,7 @@ const BOOKING_CLAIM_RE = /\b(?:is\s+now\s+(?:booked|reserved|purchased|confirmed
 const BOOKING_NEGATION_RE = /\b(?:not|never|cannot|can't|can’t|do\s+not|don't|don’t|does\s+not|doesn't|doesn’t|haven't|haven’t|hasn't|hasn’t|won't|won’t|without)\s+(?:actually\s+|yet\s+)?$/i;
 const DOLLAR_AMOUNT_RE = /\$\s*(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s+dollars?\b/gi;
 const INTERNAL_JARGON_RE = /\b(?:the\s+vacation\s+state\s+i\s+can\s+see|vacation\s+state|trip\s+state|self\s+entry|active\s+since\s+turn|the\s+record\s+i\s+can\s+see|record\s+i\s+can\s+see|last_actions|tool_status|site_revision)\b/i;
-const CAPABILITY_REFUSAL_RE = /\b(?:i\s+can(?:not|'t|’t)|chat\s+can(?:not|'t|’t)|i\s+am\s+unable\s+to|i'm\s+unable\s+to|i’m\s+unable\s+to)\s+(?:save|place|add|schedule|update|move|change|set\s+(?:the\s+)?time|search|look\s+up|invite|send\s+(?:an?\s+)?invite|undo|revert)\b/i;
+const CAPABILITY_REFUSAL_RE = /\b(?:i\s+can(?:not|'t|’t)|chat\s+can(?:not|'t|’t)|i\s+am\s+unable\s+to|i'm\s+unable\s+to|i’m\s+unable\s+to)\s+(?:save|place|add|schedule|update|move|change|remove|delete|drop|unassign|set\s+(?:the\s+)?time|search|look\s+up|invite|send\s+(?:an?\s+)?invite|undo|revert)\b/i;
 const VENUE_PHRASE_RE = /\b([A-Z][a-zA-Z0-9'’.-]+(?:\s+(?:of|the|at|on|by|in|and|&|[A-Z][a-zA-Z0-9'’.-]+)){0,4}\s+(?:Hotel|Resort|Inn|Suites|Lodge|Motel|Villa|Park|Parks|Arcade|Observatory|Museum|Aquarium|Zoo|Garden|Gardens|Pier|Lighthouse|Kingdom|Studios|Springs|Diner|Cafe|Café|Bistro|Grill|Restaurant|Steakhouse|Pizzeria|Tavern|Pub|Bar|Lounge|Brewery|Theater|Theatre|Hall|Center|Centre|Tower|Market|Plaza|Square|Village|Cove|Harbor|Marina|Club|House))\b/g;
 
 function hasBookingClaim(text) {
@@ -95,6 +95,7 @@ function falselyRefusesEnabledCapability(text, state) {
   if (/\b(?:search|look\s+up)\b/.test(phrase)) return actions.search_places?.enabled === true;
   if (/\binvite\b/.test(phrase)) return actions.invite_collaborator?.enabled === true || actions.hold_invite?.enabled === true;
   if (/\b(?:undo|revert)\b/.test(phrase)) return actions.undo?.enabled === true;
+  if (/\b(?:remove|delete|drop|unassign)\b/.test(phrase)) return actions.remove_item?.enabled === true;
   if (/\bset\s+(?:the\s+)?time\b/.test(phrase)) return actions.set_time?.enabled === true || actions.place_on_day?.enabled === true;
   return actions.save_plan?.enabled === true || actions.place_on_day?.enabled === true || actions.add_named_item?.enabled === true;
 }

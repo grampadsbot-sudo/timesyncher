@@ -296,7 +296,7 @@ function transactionSql(client) {
 }
 
 function replyStateDigest({ saved, last_actions, tool_status }) {
-  return digestTripState({ saved, last_actions, tool_status });
+  return digestTripState({ saved, last_actions, tool_status: (tool_status || []).filter((row) => row?.op !== 'search_places') });
 }
 
 export function createTripStateRevisionStore({ env = process.env, pool } = {}) {
@@ -391,20 +391,21 @@ export function createTripStateRevisionStore({ env = process.env, pool } = {}) {
       });
     },
 
-    async prepare({ trip, requestId, turn, phase = 'reply_ready', actorId, ...context }) {
+    async prepare({ trip, requestId, turn, phase = 'reply_ready', actorId, replaceReady = false, extraToolStatus = null, ...context }) {
       if (!trip?.id || !tripStateActionsEnabled({ env, trip })) return null;
       if (!['planning', 'reply_ready'].includes(phase)) throw new TypeError('Invalid Trip State preparation phase');
       return withTripLock(trip.id, async (client, currentTrip) => {
         const existing = await revisionForRequest(client, trip.id, requestId, phase);
-        if (existing) return existing;
+        if (existing && !(replaceReady === true && phase === 'reply_ready')) return existing;
+        if (existing && await revisionForRequest(client, trip.id, requestId, 'shipped')) return existing;
         const { rows: [latest] } = await client.query(
           `select turn, state_json from vacation_trip_state_revisions where trip_id = $1
            order by turn desc, revision desc limit 1`,
           [trip.id],
         );
         const planning = await revisionForRequest(client, trip.id, requestId, 'planning');
-        const previous = planning || latest;
-        const nextTurn = planning?.turn ?? Math.max(turn, (latest?.turn ?? 0) + 1);
+        const previous = existing || planning || latest;
+        const nextTurn = existing?.turn ?? planning?.turn ?? Math.max(turn, (latest?.turn ?? 0) + 1);
         const {
           receipts, entitlement, paid_order: paidOrder, coupon_redemption: couponRedemption,
           pending_invite_count: pendingInviteCount, ...site
@@ -431,18 +432,29 @@ export function createTripStateRevisionStore({ env = process.env, pool } = {}) {
             }
           }
         }
+        const revision = await nextRevision(client, trip.id);
+        if (existing && replaceReady === true && phase === 'reply_ready') {
+          await client.query(
+            'delete from vacation_trip_state_revisions where trip_id = $1 and request_id = $2 and phase = $3',
+            [trip.id, requestId, 'reply_ready'],
+          );
+        }
         const projected = projectTripState({
           ...context, trip: currentTrip, site, receipts, requestId, phase, env,
-          turn: nextTurn, revision: await nextRevision(client, trip.id),
+          turn: nextTurn, revision,
           grant,
           previous: previousState,
         });
+        const mergedToolStatus = Array.isArray(extraToolStatus) && extraToolStatus.length
+          ? [...projected.tool_status, ...extraToolStatus.filter((row) => !projected.tool_status.some((seen) => seen.receipt === row?.receipt))]
+          : projected.tool_status;
         const account = buildTripStateAccount({
           trip: currentTrip, grant, entitlement, paidOrder, couponRedemption, pendingInviteCount,
           saved: projected.saved,
         });
         const state = {
           ...projected,
+          tool_status: mergedToolStatus,
           account,
           updates: [...projected.updates, { section: 'account', source: 'site_read', turn: nextTurn }],
         };

@@ -6,6 +6,7 @@ const argumentsByAction = {
   add_named_item: ['type', 'label', 'evidence', 'details', 'day', 'role', 'time', 'time_evidence'],
   add_from_search: ['candidate', 'day', 'role', 'replace_hotel', 'time', 'time_evidence'],
   place_on_day: ['item', 'day', 'role', 'time', 'time_evidence', 'before', 'move', 'occurrence'],
+  remove_item: ['item', 'day', 'occurrence'],
   set_time: ['item', 'day', 'role', 'time', 'time_evidence', 'move'],
   set_stay: ['hotel', 'check_in', 'check_out', 'check_in_time', 'check_out_time', 'check_in_evidence', 'check_out_evidence'],
   hold_invite: ['name', 'access'],
@@ -221,6 +222,43 @@ export function itemEvidence(context, args) {
   return span.kind === 'plan_block' ? 'plan_block' : 'named';
 }
 
+const SINGLE_CLOCK_RE = /^(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*[ap]\.?m\.?)$/i;
+const CLOCK_START_SRC = '(?:(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s*[ap]\\.?m\\.?)?|(?:1[0-2]|0?[1-9])(?:\\s*[ap]\\.?m\\.?)?)';
+const CLOCK_END_SRC = '(?:(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s*[ap]\\.?m\\.?)?|(?:1[0-2]|0?[1-9])(?::[0-5]\\d)?\\s*[ap]\\.?m\\.?|noon|midnight)';
+const CLOCK_RANGE_RE = new RegExp(`^(${CLOCK_START_SRC})\\s*(?:-|–|—|\\bto\\b|\\buntil\\b|\\bthrough\\b)\\s*(${CLOCK_END_SRC})$`, 'i');
+
+export function parseCustomerClockStart(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  if (SINGLE_CLOCK_RE.test(text)) return parseTimeToHHMM(text);
+  const range = CLOCK_RANGE_RE.exec(text);
+  if (!range) return null;
+  const startRaw = range[1].trim();
+  const endRaw = range[2].trim();
+  if (/[ap]\.?m\.?/i.test(startRaw) || startRaw.includes(':')) {
+    if (!/[ap]\.?m\.?/i.test(startRaw) && /p\.?m\.?/i.test(endRaw)) {
+      const startHour = Number(startRaw.split(':')[0]);
+      const endHour = Number(endRaw.split(':')[0]);
+      if (startHour >= 1 && startHour <= 11 && endHour >= 1 && endHour <= 11 && startHour < endHour) {
+        return parseTimeToHHMM(`${startRaw} pm`);
+      }
+    }
+    return parseTimeToHHMM(startRaw);
+  }
+  const bareStart = Number(startRaw);
+  if (!Number.isInteger(bareStart) || bareStart < 1 || bareStart > 12) return null;
+  const endMeridiem = endRaw.match(/([ap])\.?m\.?/i)?.[1]?.toLowerCase() || (/^noon$/i.test(endRaw) ? 'a' : null);
+  if (!endMeridiem) return null;
+  if (endMeridiem === 'p') {
+    const endHour = Number(endRaw.split(/[:\s]/)[0]);
+    if (endHour === 12 || (Number.isInteger(endHour) && endHour < bareStart)) {
+      return parseTimeToHHMM(`${bareStart} am`);
+    }
+    return parseTimeToHHMM(`${bareStart} pm`);
+  }
+  return parseTimeToHHMM(`${bareStart} am`);
+}
+
 export function validatedTime(context, value, evidence, allowProposed = false) {
   if (value == null) return value;
   if (typeof value !== 'object' || Object.keys(value).some((key) => key !== 'value' && key !== 'precision')
@@ -234,10 +272,19 @@ export function validatedTime(context, value, evidence, allowProposed = false) {
   if (value.precision === 'window') {
     return isTripThingName(value.value) && !/\p{N}/u.test(span.text) && sameName(value.value, span.text) ? value : undefined;
   }
-  const clock = /^(?:([01]?\d|2[0-3]):[0-5]\d|(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*[ap]\.?m\.?)$/i;
+  const parsed = parseCustomerClockStart(span.text);
   return value.precision === (span.precision || 'exact')
     && ['exact', 'approximate'].includes(value.precision)
-    && clock.test(span.text) && parseTimeToHHMM(span.text) === value.value ? value : undefined;
+    && parsed !== null && parsed === value.value ? value : undefined;
+}
+
+export function allowsRemovedTarget(record, op, id) {
+  if (op === 'undo' || op === 'remove_item') return true;
+  if (op === 'save_plan' && Array.isArray(record?.children)) {
+    return record.children.some((child) => (child.op === 'undo' || child.op === 'remove_item')
+      && Array.isArray(child.outcome?.refs) && child.outcome.refs.includes(id));
+  }
+  return false;
 }
 
 export function typedItemDetails(type, details, context) {

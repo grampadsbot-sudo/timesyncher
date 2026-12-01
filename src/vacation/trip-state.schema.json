@@ -1215,6 +1215,25 @@
                   }
                 }
               ]
+            },
+            "remove_item": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/capability"
+                },
+                {
+                  "properties": {
+                    "wiring": {
+                      "const": "new"
+                    },
+                    "requires": {
+                      "const": [
+                        "item"
+                      ]
+                    }
+                  }
+                }
+              ]
             }
           },
           "required": [
@@ -1228,7 +1247,8 @@
             "add_named_item",
             "set_stay",
             "save_plan",
-            "hold_invite"
+            "hold_invite",
+            "remove_item"
           ]
         },
         "booking": {
@@ -1592,6 +1612,7 @@
             "invite_collaborator",
             "hold_invite",
             "place_on_day",
+            "remove_item",
             "add_from_search",
             "add_named_item",
             "set_stay",
@@ -1632,6 +1653,7 @@
             "invite_collaborator",
             "hold_invite",
             "place_on_day",
+            "remove_item",
             "add_from_search",
             "add_named_item",
             "set_stay",
