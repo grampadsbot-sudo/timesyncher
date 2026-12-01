@@ -426,19 +426,18 @@ export function createMcpTestDb() {
       return Promise.resolve([]);
     }
     if (text.includes('from transcript_turns') && text.includes('welcomeaudience')) return Promise.resolve([]);
+    if (text.includes('from transcript_turns') && text.includes('count(*)')) {
+      const [cid, tid] = [values[0] ? String(values[0]) : null, text.includes('trip_id is null') ? null : (values[1] ? String(values[1]) : null)];
+      const rows = tables.transcript_turns.filter((r) => (!cid || String(r.customer_id) === cid) && (tid === null ? r.trip_id == null : String(r.trip_id) === tid) && r.channel === 'vacation-app' && r.payload?.liveTranscript != null);
+      return Promise.resolve([{ n: rows.length, started_at: rows.map((r) => r.received_at || r.sent_at || r.created_at).filter(Boolean).sort()[0] || null }]);
+    }
     if (text.includes('from transcript_turns') && text.includes('where trip_id =')) return Promise.resolve(tables.transcript_turns.filter((r) => String(r.trip_id) === String(values[0])).reverse().map(clone));
     if (text.includes('from vacation_collaborators')) return Promise.resolve(tables.vacation_collaborators.map(clone));
     if (text.includes('from vacation_collaborator_invites')) return Promise.resolve(tables.vacation_collaborator_invites.map(clone));
-
     throw new Error(`Unhandled test SQL: ${text}`);
   }
-
   sqlTag.tables = tables;
-  sqlTag.liveSnapshot = () => JSON.stringify({
-    trips: tables.trips,
-    trip_things: tables.trip_things,
-    thing_media_bindings: tables.thing_media_bindings.map((r) => ({ ...r, file_bytes: r.file_bytes ? r.file_bytes.length : null })),
-  });
+  sqlTag.liveSnapshot = () => JSON.stringify({ trips: tables.trips, trip_things: tables.trip_things, thing_media_bindings: tables.thing_media_bindings.map((r) => ({ ...r, file_bytes: r.file_bytes ? r.file_bytes.length : null })) });
   sqlTag.seedVacation = ({ id = crypto.randomUUID(), ownerCustomerId = crypto.randomUUID(), title, destination, startDate, endDate, timezone = 'America/Los_Angeles', shareSlug }) => {
     tables.customers.push({ id: ownerCustomerId, email: `owner-${id.slice(0, 6)}@example.com` });
     const trip = {

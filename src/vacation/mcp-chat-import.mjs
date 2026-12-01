@@ -2,6 +2,7 @@ import { cleanText, headerValue } from './http.mjs';
 import { seatFromSession, transcriptCustomerId } from './collaborator-app-seat.mjs';
 import { createMcpToken } from './mcp-tokens.mjs';
 import { asArray, asObject, vacationShareSlugForRow } from './mcp-read.mjs';
+import { buildMcpAppLiveTurn, buildMcpCustomerLiveTurn, loadMcpLiveTranscriptCursor, resolveMcpTurnModality } from './mcp-live-transcript.mjs';
 
 const AI_ACTOR_RE = /\b(my\s+ai|an?\s+ai|ai\s+assistant|ai\s+agent|ai\s+tool|my\s+assistant|personal\s+assistant|my\s+bot|chatgpt|chat\s*gpt|claude|gemini|grok|copilot|perplexity|openclaw|mcp)\b/i;
 const IMPORT_ACTION_RE = /\b(import|bring|pull|load|send|push|sync|upload|transfer|connect|link|hook\s+up|paste|copy|add|share|give|get|set\s+up|setup|handoff|instructions?|token|access)\b/i;
@@ -236,8 +237,9 @@ async function resolvePersonEmail(db, { session, seat, tripId }) {
   return null;
 }
 
-export async function handleAiImportChatTurn(db, { session, trip, requestText, httpReq = null, env = process.env, now = () => new Date() }) {
+export async function handleAiImportChatTurn(db, { session, trip, requestText, body = null, httpReq = null, env = process.env, now = () => new Date() }) {
   const started = Date.now();
+  const modality = resolveMcpTurnModality(body);
   const seat = seatFromSession(session);
   const transcriptOwnerId = transcriptCustomerId(session);
   const personCustomerId = cleanText(session?.customer_id, 80) || null;
@@ -247,52 +249,31 @@ export async function handleAiImportChatTurn(db, { session, trip, requestText, h
   ) || (seat ? 'Collaborator' : 'Owner');
   const tripId = trip?.id ? String(trip.id) : null;
   const receivedAt = now().toISOString();
+  const cursor = await loadMcpLiveTranscriptCursor(db, { transcriptOwnerId, tripId, started });
+  const customerLive = buildMcpCustomerLiveTurn({ turnIndex: cursor.customerTurnIndex, modality, text: requestText, at: receivedAt, latencyMs: Math.max(1, Date.now() - started), sessionE2eMs: cursor.sessionE2eMs(), speakerName: personName, reason: 'mcp_ai_import_chat', env });
 
   await db`
-    insert into transcript_turns (
-      customer_id, trip_id, speaker, channel, body, payload, direction, received_at
-    )
+    insert into transcript_turns (customer_id, trip_id, speaker, channel, body, payload, direction, received_at)
     values (
       ${transcriptOwnerId}, ${tripId}, 'customer', 'vacation-app', ${requestText},
-      ${{
-        source: 'vacation_app',
-        surface: 'vacation-app',
-        selectedTripId: tripId,
-        authorName: personName,
-        authorId: personCustomerId,
-        forCustomerId: personCustomerId,
-        liveTranscript: { role: 'customer', text: requestText, speakerName: personName, at: receivedAt },
-      }},
+      ${{ source: 'vacation_app', surface: 'vacation-app', selectedTripId: tripId, authorName: personName, authorId: personCustomerId, forCustomerId: personCustomerId, liveTranscript: customerLive }},
       'inbound', now()
     )
   `;
 
   if (!tripId) {
     const reply = 'Tell me the name or destination of your vacation first, and I will create a private AI import card right here in chat.';
+    const latencyMs = Math.max(1, Date.now() - started);
+    const appLive = buildMcpAppLiveTurn({ turnIndex: cursor.appTurnIndex, modality, text: reply, at: now().toISOString(), latencyMs, sessionE2eMs: cursor.sessionE2eMs(), reason: 'mcp_ai_import_chat', env });
     await db`
-      insert into transcript_turns (
-        customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms
-      )
+      insert into transcript_turns (customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms)
       values (
         ${transcriptOwnerId}, ${null}, 'app', 'vacation-app', ${reply},
-        ${{
-          source: 'vacation_app',
-          surface: 'vacation-app',
-          selectedTripId: null,
-          forCustomerId: personCustomerId,
-          liveTranscript: { role: 'app', text: reply, at: now().toISOString() },
-        }},
-        'outbound', now(), ${Math.max(1, Date.now() - started)}
+        ${{ source: 'vacation_app', surface: 'vacation-app', selectedTripId: null, forCustomerId: personCustomerId, liveTranscript: appLive }},
+        'outbound', now(), ${latencyMs}
       )
     `;
-    return {
-      ok: true,
-      status: 'replied',
-      reply,
-      aiImportCard: null,
-      latencyMs: Math.max(1, Date.now() - started),
-      error: null,
-    };
+    return { ok: true, status: 'replied', reply, aiImportCard: null, latencyMs, error: null };
   }
 
   const personEmail = await resolvePersonEmail(db, { session, seat, tripId });
@@ -343,22 +324,13 @@ export async function handleAiImportChatTurn(db, { session, trip, requestText, h
   };
   const reply = `Ready to import into "${vacationName}" from your AI.`;
   const latencyMs = Math.max(1, Date.now() - started);
+  const appLive = buildMcpAppLiveTurn({ turnIndex: cursor.appTurnIndex, modality, text: reply, at: now().toISOString(), latencyMs, sessionE2eMs: cursor.sessionE2eMs(), reason: 'mcp_ai_import_chat', env });
 
   await db`
-    insert into transcript_turns (
-      customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms
-    )
+    insert into transcript_turns (customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms)
     values (
       ${transcriptOwnerId}, ${tripId}, 'app', 'vacation-app', ${reply},
-      ${{
-        source: 'vacation_app',
-        surface: 'vacation-app',
-        selectedTripId: tripId,
-        forCustomerId: personCustomerId,
-        forEmail: personEmail,
-        aiImportCard: storedCard,
-        liveTranscript: { role: 'app', text: reply, at: now().toISOString() },
-      }},
+      ${{ source: 'vacation_app', surface: 'vacation-app', selectedTripId: tripId, forCustomerId: personCustomerId, forEmail: personEmail, aiImportCard: storedCard, liveTranscript: appLive }},
       'outbound', now(), ${latencyMs}
     )
   `;
@@ -380,6 +352,8 @@ export async function postStagedPreviewToChat(db, {
   preview = {},
   summary = '',
   replyBody = '',
+  liveTranscript = null,
+  latencyMs = 0,
 }) {
   const tripId = cleanText(tokenRecord?.tripId, 80);
   if (!tripId || !changeSetId) return null;
@@ -449,9 +423,9 @@ export async function postStagedPreviewToChat(db, {
           forCustomerId,
           forEmail,
           aiApprovalCard: card,
-          liveTranscript: { role: 'app', text: body, at: new Date().toISOString() },
+          ...(liveTranscript ? { liveTranscript } : {}),
         }},
-        'outbound', now(), 0
+        'outbound', now(), ${latencyMs}
       )
     `;
     return card;

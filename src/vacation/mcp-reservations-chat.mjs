@@ -20,6 +20,12 @@ import {
   reservationChatTurnNeedsLookup,
   YES_REPLY_RE,
 } from './mcp-reservations-handshake.mjs';
+import {
+  buildMcpAppLiveTurn,
+  buildMcpCustomerLiveTurn,
+  loadMcpLiveTranscriptCursor,
+  resolveMcpTurnModality,
+} from './mcp-live-transcript.mjs';
 
 function resolveMcpEndpointUrl(req = null, env = process.env) {
   const host = req ? cleanText(headerValue(req, 'x-forwarded-host') || headerValue(req, 'host'), 200) : '';
@@ -80,13 +86,27 @@ async function recordInboundAndOutbound(db, {
   personName,
   requestText,
   reply,
+  modality = 'text',
   reservationCard = null,
   extraOutboundPayload = {},
   privateToPerson = false,
   started,
+  env = process.env,
   now = () => new Date(),
 }) {
   const at = now().toISOString();
+  const cursor = await loadMcpLiveTranscriptCursor(db, { transcriptOwnerId, tripId, started });
+  const customerLive = buildMcpCustomerLiveTurn({
+    turnIndex: cursor.customerTurnIndex,
+    modality,
+    text: requestText,
+    at,
+    latencyMs: Math.max(1, Date.now() - started),
+    sessionE2eMs: cursor.sessionE2eMs(),
+    speakerName: personName,
+    reason: 'mcp_reservations_chat',
+    env,
+  });
   await db`
     insert into transcript_turns (
       customer_id, trip_id, speaker, channel, body, payload, direction, received_at
@@ -100,7 +120,7 @@ async function recordInboundAndOutbound(db, {
         authorName: personName,
         authorId: personCustomerId,
         ...(privateToPerson && personCustomerId ? { forCustomerId: personCustomerId } : {}),
-        liveTranscript: { role: 'customer', text: requestText, speakerName: personName, at },
+        liveTranscript: customerLive,
       }},
       'inbound', now()
     )
@@ -108,6 +128,16 @@ async function recordInboundAndOutbound(db, {
   const latencyMs = Math.max(1, Date.now() - started);
   const storedCard = reservationCard ? { ...reservationCard } : null;
   if (storedCard && 'copyText' in storedCard) delete storedCard.copyText;
+  const appLive = buildMcpAppLiveTurn({
+    turnIndex: cursor.appTurnIndex,
+    modality,
+    text: reply,
+    at: now().toISOString(),
+    latencyMs,
+    sessionE2eMs: cursor.sessionE2eMs(),
+    reason: 'mcp_reservations_chat',
+    env,
+  });
   await db`
     insert into transcript_turns (
       customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms
@@ -122,7 +152,7 @@ async function recordInboundAndOutbound(db, {
         ...(privateToPerson && personEmail ? { forEmail: personEmail } : {}),
         ...(storedCard ? { reservationCard: storedCard } : {}),
         ...extraOutboundPayload,
-        liveTranscript: { role: 'app', text: reply, at: now().toISOString() },
+        liveTranscript: appLive,
       }},
       'outbound', now(), ${latencyMs}
     )
@@ -134,6 +164,7 @@ export async function tryHandleReservationsChatTurn(db, {
   session,
   trip,
   requestText,
+  body = null,
   httpReq = null,
   env = process.env,
   now = () => new Date(),
@@ -143,6 +174,7 @@ export async function tryHandleReservationsChatTurn(db, {
   if (!text) return null;
   if (!reservationChatTurnNeedsLookup(text)) return null;
   const started = Date.now();
+  const modality = resolveMcpTurnModality(body);
   const seat = seatFromSession(session);
   const transcriptOwnerId = transcriptCustomerId(session);
   const personCustomerId = cleanText(session?.customer_id, 80) || null;
@@ -173,7 +205,9 @@ export async function tryHandleReservationsChatTurn(db, {
         reply: parsedHandshake.errorMessage,
         reservationCard: { kind: 'ai_reservation_handshake_error', message: parsedHandshake.errorMessage },
         privateToPerson: true,
+        modality,
         started,
+        env,
         now,
       });
     }
@@ -188,7 +222,9 @@ export async function tryHandleReservationsChatTurn(db, {
         requestText: text,
         reply: noConnReply,
         privateToPerson: true,
+        modality,
         started,
+        env,
         now,
       });
     }
@@ -220,7 +256,9 @@ export async function tryHandleReservationsChatTurn(db, {
         nextStep,
       },
       privateToPerson: true,
+      modality,
       started,
+      env,
       now,
     });
   }
@@ -264,7 +302,9 @@ export async function tryHandleReservationsChatTurn(db, {
       reply,
       reservationCard: card,
       privateToPerson: true,
+      modality,
       started,
+      env,
       now,
     });
   }
@@ -289,7 +329,9 @@ export async function tryHandleReservationsChatTurn(db, {
       reservationCard: { kind: 'ai_reservation_offer', pendingRequestText: text },
       extraOutboundPayload: { reservationOffer: true, pendingRequestText: text },
       privateToPerson: true,
+      modality,
       started,
+      env,
       now,
     });
   }
@@ -305,7 +347,9 @@ export async function tryHandleReservationsChatTurn(db, {
       requestText: text,
       reply,
       privateToPerson: true,
+      modality,
       started,
+      env,
       now,
     });
   }
@@ -363,7 +407,9 @@ export async function tryHandleReservationsChatTurn(db, {
     reply,
     reservationCard: statusCard,
     privateToPerson: false,
+    modality,
     started,
+    env,
     now,
   });
 }

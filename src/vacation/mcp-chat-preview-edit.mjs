@@ -3,6 +3,7 @@ import { seatFromSession, transcriptCustomerId } from './collaborator-app-seat.m
 import { loadTripContext } from './mcp-media-service.mjs';
 import { asArray, asObject } from './mcp-read.mjs';
 import { postStagedPreviewToChat } from './mcp-chat-import.mjs';
+import { buildMcpAppLiveTurn, buildMcpCustomerLiveTurn, loadMcpLiveTranscriptCursor, resolveMcpTurnModality } from './mcp-live-transcript.mjs';
 import {
   extractPreviewVersion,
   markPriorApprovalCardsReplaced,
@@ -338,39 +339,21 @@ function isPendingPreviewChangeRequest(requestText, { changeSet, liveThings = []
   return false;
 }
 
-async function persistChatTurns(db, { transcriptOwnerId, tripId, personName, personCustomerId, requestText, reply, receivedAt, now, latencyMs }) {
+async function persistChatTurns(db, { transcriptOwnerId, tripId, personName, personCustomerId, requestText, reply, customerLive, appLive = null, latencyMs }) {
   await db`
-    insert into transcript_turns (
-      customer_id, trip_id, speaker, channel, body, payload, direction, received_at
-    )
+    insert into transcript_turns (customer_id, trip_id, speaker, channel, body, payload, direction, received_at)
     values (
       ${transcriptOwnerId}, ${tripId}, 'customer', 'vacation-app', ${requestText},
-      ${{
-        source: 'vacation_app',
-        surface: 'vacation-app',
-        selectedTripId: tripId,
-        authorName: personName,
-        authorId: personCustomerId,
-        forCustomerId: personCustomerId,
-        liveTranscript: { role: 'customer', text: requestText, speakerName: personName, at: receivedAt },
-      }},
+      ${{ source: 'vacation_app', surface: 'vacation-app', selectedTripId: tripId, authorName: personName, authorId: personCustomerId, forCustomerId: personCustomerId, liveTranscript: customerLive }},
       'inbound', now()
     )
   `;
   if (reply !== null) {
     await db`
-      insert into transcript_turns (
-        customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms
-      )
+      insert into transcript_turns (customer_id, trip_id, speaker, channel, body, payload, direction, sent_at, response_latency_ms)
       values (
         ${transcriptOwnerId}, ${tripId}, 'app', 'vacation-app', ${reply},
-        ${{
-          source: 'vacation_app',
-          surface: 'vacation-app',
-          selectedTripId: tripId,
-          forCustomerId: personCustomerId,
-          liveTranscript: { role: 'app', text: reply, at: now().toISOString() },
-        }},
+        ${{ source: 'vacation_app', surface: 'vacation-app', selectedTripId: tripId, forCustomerId: personCustomerId, liveTranscript: appLive }},
         'outbound', now(), ${latencyMs}
       )
     `;
@@ -378,9 +361,10 @@ async function persistChatTurns(db, { transcriptOwnerId, tripId, personName, per
 }
 
 export async function handlePendingPreviewChatTurn(db, {
-  session, trip, requestText, changeSetId = '', selectedMediaId = '', now = () => new Date(),
+  session, trip, requestText, body = null, changeSetId = '', selectedMediaId = '', env = process.env, now = () => new Date(),
 }) {
   const started = Date.now();
+  const modality = resolveMcpTurnModality(body);
   const tripId = trip?.id ? String(trip.id) : '';
   const seat = seatFromSession(session);
   const changeSet = await findPendingPreviewForChat(db, { tripId, session, seat, changeSetId });
@@ -394,6 +378,8 @@ export async function handlePendingPreviewChatTurn(db, {
     120,
   ) || (seat ? 'Collaborator' : 'Owner');
   const receivedAt = now().toISOString();
+  const cursor = await loadMcpLiveTranscriptCursor(db, { transcriptOwnerId, tripId, started });
+  const makeCustomerLive = () => buildMcpCustomerLiveTurn({ turnIndex: cursor.customerTurnIndex, modality, text: requestText, at: receivedAt, latencyMs: Math.max(1, Date.now() - started), sessionE2eMs: cursor.sessionE2eMs(), speakerName: personName, reason: 'mcp_preview_edit_chat', env });
 
   const prevPreview = asObject(changeSet.preview);
   const days = asArray(prevPreview.days);
@@ -407,9 +393,10 @@ export async function handlePendingPreviewChatTurn(db, {
     });
     if (!result.ok) {
       const latencyMs = Math.max(1, Date.now() - started);
+      const appLive = buildMcpAppLiveTurn({ turnIndex: cursor.appTurnIndex, modality, text: result.reply, at: now().toISOString(), latencyMs, sessionE2eMs: cursor.sessionE2eMs(), reason: 'mcp_preview_edit_chat', env });
       await persistChatTurns(db, {
         transcriptOwnerId, tripId, personName, personCustomerId, requestText,
-        reply: result.reply, receivedAt, now, latencyMs,
+        reply: result.reply, customerLive: makeCustomerLive(), appLive, latencyMs,
       });
       return {
         ok: true,
@@ -437,7 +424,7 @@ export async function handlePendingPreviewChatTurn(db, {
   });
 
   await persistChatTurns(db, {
-    transcriptOwnerId, tripId, personName, personCustomerId, requestText, reply: null, receivedAt, now, latencyMs: 0,
+    transcriptOwnerId, tripId, personName, personCustomerId, requestText, reply: null, customerLive: makeCustomerLive(), latencyMs: 0,
   });
   await markPriorApprovalCardsReplaced(db, {
     tripId,
@@ -449,6 +436,8 @@ export async function handlePendingPreviewChatTurn(db, {
 
   const appliedChangeTexts = appliedChanges.map((item) => (typeof item === 'string' ? item : item.text));
   const reply = `Updated your pending preview: ${appliedChangeTexts.join('; ')}. Review the updated preview below before approving.`;
+  const latencyMs = Math.max(1, Date.now() - started);
+  const appLive = buildMcpAppLiveTurn({ turnIndex: cursor.appTurnIndex, modality, text: reply, at: now().toISOString(), latencyMs, sessionE2eMs: cursor.sessionE2eMs(), reason: 'mcp_preview_edit_chat', env });
   const tokenRecord = {
     tripId,
     ownerCustomerId: transcriptOwnerId,
@@ -463,6 +452,8 @@ export async function handlePendingPreviewChatTurn(db, {
     preview: revised.preview,
     summary: revised.preview.summary_text,
     replyBody: reply,
+    liveTranscript: appLive,
+    latencyMs,
   });
   return {
     ok: true,
@@ -476,11 +467,11 @@ export async function handlePendingPreviewChatTurn(db, {
     appliedChanges: appliedChangeTexts,
     clarified: false,
     limitBlocked: false,
-    latencyMs: Math.max(1, Date.now() - started),
+    latencyMs,
   };
 }
 
-export async function tryHandlePendingPreviewChatTurn(db, { session, trip, requestText, now = () => new Date() }) {
+export async function tryHandlePendingPreviewChatTurn(db, { session, trip, requestText, body = null, env = process.env, now = () => new Date() }) {
   const tripId = trip?.id ? String(trip.id) : '';
   if (!tripId || !cleanText(requestText, 2000)) return null;
   const seat = seatFromSession(session);
@@ -488,5 +479,5 @@ export async function tryHandlePendingPreviewChatTurn(db, { session, trip, reque
   if (!changeSet) return null;
   const { things: liveThings } = await loadTripContext(db, tripId);
   if (!isPendingPreviewChangeRequest(requestText, { changeSet, liveThings })) return null;
-  return handlePendingPreviewChatTurn(db, { session, trip, requestText, changeSetId: changeSet.id, now });
+  return handlePendingPreviewChatTurn(db, { session, trip, requestText, body, changeSetId: changeSet.id, env, now });
 }

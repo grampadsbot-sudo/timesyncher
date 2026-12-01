@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sql } from '../src/vacation/db.mjs';
 import {
+  LIVE_MCP_CHAT_PRODUCER,
   LIVE_OPENER_PRODUCER,
   LIVE_REPLY_PRODUCER,
   LIVE_TRANSCRIPT_CAPTURE,
@@ -117,6 +118,13 @@ export function assertLiveTranscript(doc, { recordItem34 = false } = {}) {
         }
         if (turn.jev.jevRan !== false || !String(turn.jev.reason || '').trim()) {
           throw new Error(`refused: turn ${turn.turnIndex} fixed opener must record jevRan false and a reason`);
+        }
+      } else if (turn.replyProducer === LIVE_MCP_CHAT_PRODUCER) {
+        if (turn.jev.jevRan !== false || !/^mcp_[a-z0-9_]+$/i.test(String(turn.jev.reason || '').trim())) {
+          throw new Error(`refused: turn ${turn.turnIndex} MCP chat turn must record jevRan false and an mcp_* reason`);
+        }
+        if (!(Number(turn.sessionE2eMs) > 0)) {
+          throw new Error(`refused: turn ${turn.turnIndex} sessionE2eMs is not a real elapsed time`);
         }
       } else {
         if (turn.replyProducer !== LIVE_REPLY_PRODUCER) {
@@ -653,6 +661,7 @@ export function liveV7Pack(doc, shape) {
       const meta = [`n=${turn.turnIndex}`, `beat=${beat}`];
       if (generatedTurn) meta.push(`model=${model}`, `tier=${turn.jev.modelTier}`);
       else if (app && (turn.fixedOpener === true || turn.replyProducer === LIVE_OPENER_PRODUCER)) meta.push('model=non-model greeting');
+      else if (app && turn.replyProducer === LIVE_MCP_CHAT_PRODUCER) meta.push('model=mcp workflow');
       const gen = Number(turn.genLatencyMs ?? turn.model?.genLatencyMs);
       const jevMs = Number(turn.jevLatencyMs ?? turn.jev?.jevLatencyMs);
       const maxTokens = Number(turn.maxTokens ?? turn.model?.maxTokens ?? 900);

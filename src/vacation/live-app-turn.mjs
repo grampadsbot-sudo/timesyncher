@@ -42,7 +42,7 @@ export { judgeInterimReply } from './interim-judge.mjs';
 import { finalizeCustomerReplyText, HOUSEHOLD_PLAN_YEAR_LINE, HOUSEHOLD_PLAN_YEAR_PATTERN } from './reply-customer-wording.mjs';
 export const LIVE_TRANSCRIPT_CAPTURE = 'live-vacation-app';
 export const LIVE_REPLY_PRODUCER = 'vacation-app-reply-rules';
-export const LIVE_OPENER_PRODUCER = 'vacation-app-onboarding-opener';
+export const LIVE_OPENER_PRODUCER = 'vacation-app-onboarding-opener'; export const LIVE_MCP_CHAT_PRODUCER = 'vacation-app-mcp-chat';
 export const FIXED_OPENER_REASON = 'fixed_onboarding_opener';
 export const LIVE_DISPATCHER = 'product-gbrain-dispatch';
 export function tripIsReturning(trip) {
@@ -157,9 +157,9 @@ export function liveTurnRecord({
   if (role === 'app') {
     record.replyProducer = replyProducer || LIVE_REPLY_PRODUCER;
     record.fixedOpener = record.replyProducer === LIVE_OPENER_PRODUCER;
-    record.dispatcher = record.fixedOpener ? null : LIVE_DISPATCHER;
+    record.dispatcher = (record.fixedOpener || record.replyProducer === LIVE_MCP_CHAT_PRODUCER) ? null : LIVE_DISPATCHER;
     record.invented = false;
-    record.modelId = model?.responseModel || (record.fixedOpener ? null : jev?.responseModel) || null;
+    record.modelId = model?.responseModel || ((record.fixedOpener || record.replyProducer === LIVE_MCP_CHAT_PRODUCER) ? null : jev?.responseModel) || null;
     record.generationMs = record.genLatencyMs = Number.isFinite(Number(model?.genLatencyMs)) ? Number(model.genLatencyMs) : null;
     record.maxTokens = Number.isFinite(Number(model?.maxTokens)) ? Number(model.maxTokens) : null;
     record.jevLatencyMs = Number.isFinite(Number(jev?.jevLatencyMs)) ? Number(jev.jevLatencyMs) : null; record.tier = model?.modelTier ?? jev?.modelTier ?? null;
@@ -226,7 +226,7 @@ export function liveTurnRecord({
       record.flagged = log.flagged === true;
       record.held = log.held === true;
     }
-    if (!record.fixedOpener) {
+    if (!record.fixedOpener && record.replyProducer !== LIVE_MCP_CHAT_PRODUCER) {
       const shipped = [log?.shippedModel, record.shippedModel, model?.responseModel, record.modelId].find((id) => isBakeoffModelId(id)) || null;
       if (shipped || log) record.shippedModel = shipped;
       if (!record.rewriteModel && !log?.rewriteModel && !isBakeoffModelId(record.draftModel)) record.draftModel = shipped;
@@ -2079,7 +2079,7 @@ export function liveTranscriptFromRows({ session, rows }) {
     const payload = payloadObject(row.payload);
     const live = payload.liveTranscript && typeof payload.liveTranscript === 'object' ? payload.liveTranscript : {};
     const text = String(row.body || '');
-    const generatedApp = live.role === 'app' && live.fixedOpener !== true && live.replyProducer !== LIVE_OPENER_PRODUCER;
+    const generatedApp = live.role === 'app' && live.fixedOpener !== true && live.replyProducer !== LIVE_OPENER_PRODUCER && live.replyProducer !== LIVE_MCP_CHAT_PRODUCER;
     const fallbackModel = generatedApp
       ? [live.shippedModel, live.quality?.shippedModel, live.model?.responseModel, live.modelId].find((id) => isBakeoffModelId(id)) || null
       : null;

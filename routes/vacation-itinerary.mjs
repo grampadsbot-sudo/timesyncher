@@ -549,9 +549,9 @@ async function queueVacationAppTurn(db, session, trip, body, intakePrefill = nul
   if (!seatFromSession(session)) await ensureOnboardingOpener(db, session, trip || null);
   const welcomeMs = Date.now() - welcomeStarted;
   const requestText = cleanText(body.text || body.message, 12000);
-  const aiMcpReply = await tryHandleAiMcpChatTurn(db, { session, trip, requestText, httpReq, env: process.env });
+  const aiMcpReply = await tryHandleAiMcpChatTurn(db, { session, trip, requestText, body, httpReq, env: process.env });
   if (aiMcpReply) return aiMcpReply;
-  const pendingPreviewReply = await tryHandlePendingPreviewChatTurn(db, { session, trip, requestText });
+  const pendingPreviewReply = await tryHandlePendingPreviewChatTurn(db, { session, trip, requestText, body });
   if (pendingPreviewReply) return pendingPreviewReply;
   const replyBackend = chatTrip?.metadata?.replyBackend
     || (trip?.id && trip.id === session?.trip_id ? session.metadata?.replyBackend : '');
