@@ -1,3 +1,5 @@
+import { isValidTripStateItemLabel } from './trip-state-action-input.mjs';
+
 const PLAN_CATEGORIES = new Set(['activity', 'restaurant', 'hotel', 'flight', 'car', 'store']);
 const ARTICLES = new Set(['a', 'an', 'the']);
 const PRONOUNS = new Set(['i', 'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'us', 'them']);
@@ -54,7 +56,7 @@ export function validatePlannedThings(things, { customerOnly = false, existing =
     const title = String(thing?.title ?? '').trim();
     const category = thing?.category;
     const name = normalizedTitle(title);
-    if (!name || !isNameShape(title) || (customerOnly && !PLAN_CATEGORIES.has(category))) return false;
+    if (!name || !isNameShape(title) || !isValidTripStateItemLabel(title) || (customerOnly && !PLAN_CATEGORIES.has(category))) return false;
     const key = keyFor(category, name);
     const titles = existingTitles.get(key);
     if (titles && (customerOnly || !titles.has(title.toLowerCase()))) return false;
