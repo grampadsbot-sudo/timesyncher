@@ -113,7 +113,7 @@ export function classifyTripStateRewriteFailure({ draft = '', quality = null, st
   }
   if (state?.capabilities?.booking !== true && hasBookingClaim(text)) {
     reasons.push('fabricated_booking_claim');
-    guidance.push('Remove booking, reservation, or purchase confirmations; chat only plans and saves itinerary details.');
+    guidance.push('Remove booking, purchase, or confirmation claims; chat only plans and saves itinerary details.');
   }
   const unverifiedPrices = fabricatedPriceAmounts(text, state, customerTurn);
   if (unverifiedPrices.length > 0) {
