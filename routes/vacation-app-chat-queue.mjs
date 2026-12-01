@@ -24,6 +24,7 @@ import { sessionReplyBackend } from '../src/vacation/vk-bot-mcp-reply.mjs';
 import { isOrdinaryPlanningTurn, recoverOrdinaryPlanningReply } from '../src/vacation/chat-plan-persist.mjs';
 import { openRouterTurnTelemetry, replyInstructionsPayload } from '../src/vacation/openrouter-call-ledger.mjs';
 import { prepareProactiveTripState } from '../src/vacation/trip-state-proactive.mjs';
+import { createTripStateActions } from '../src/vacation/trip-state-actions.mjs';
 import { createTripStateRevisionStore } from '../src/vacation/trip-state-revision-store.mjs';
 import { tripStateActionsEnabled } from '../src/vacation/trip-state-actions-enabled.mjs';
 export async function queueVacationAppTurn(db, session, trip, body, hooks, intake = {}) {
@@ -281,12 +282,20 @@ export async function queueVacationAppTurn(db, session, trip, body, hooks, intak
       things: Array.isArray(stored.wantedThings) ? stored.wantedThings : [],
     };
   });
-  const tripStateStore = createTripStateRevisionStore({ env });
+  const tripStateStore = hooks?.tripStateStore || createTripStateRevisionStore({ env, pool: hooks?.tripStatePool });
+  const tripStateActions = useTripState ? (hooks?.tripStateActions || createTripStateActions({ env })) : null;
   const tripStateRevision = await prepareProactiveTripState({
     trip, requestId, turn: tripStateCustomerTurn, actorId: session.customer_id,
     classification, text: requestText, history: proactiveHistory, wantedThings: jobFields.wantedThings, env,
+    pool: hooks?.tripStatePool,
     firstCustomerStartedMs: new Date(prior[0]?.customer_started_at || requestRow.received_at).getTime() || started,
   });
+  const tripStateTurn = tripStateRevision?.turn ?? tripStateCustomerTurn;
+  const tripStateActionContext = useTripState && tripStateRevision ? {
+    trip, tripId, actorId: session.customer_id, requestId, operationKey: `live-turn-${tripStateTurn}`, turn: tripStateTurn,
+    customerText: requestText, priorTurns: proactiveHistory.map(({ turn, text: bodyText }) => ({ turn, role: 'customer', text: bodyText })),
+    prepareArgs: { trip, requestId, turn: tripStateTurn, actorId: session.customer_id, classification, text: requestText },
+  } : null;
   let produced;
   const replyStarted = Date.now();
   try {
@@ -331,7 +340,7 @@ export async function queueVacationAppTurn(db, session, trip, body, hooks, intak
         loadOwnerPlan,
         turnActionResults: itineraryEditAuthoritative ? { ...(turnActionResults || {}), itineraryEditAuthoritative } : turnActionResults,
         placeSearchReplyFacts, understanding: classification.understanding,
-        trip, tripStateRevision,
+        trip, tripStateRevision, ...(useTripState ? { tripStateActions, tripStateActionContext, tripStateStore } : {}),
       });
     }
   } catch (error) {

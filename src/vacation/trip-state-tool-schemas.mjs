@@ -24,6 +24,14 @@ const ACTION_TOOL_SPECS = {
       occurrence: { type: ['string', 'null'] },
     },
   },
+  remove_item: {
+    description: 'Remove an unwanted saved item from the trip plan, or unassign a specific day or occurrence when day or occurrence is supplied.',
+    properties: {
+      item: { type: 'string' },
+      day: { type: ['string', 'null'] },
+      occurrence: { type: ['string', 'null'] },
+    },
+  },
   add_from_search: {
     description: 'Promote a verified search candidate into the trip and optionally place it on a day.',
     properties: {
@@ -67,7 +75,7 @@ const ACTION_TOOL_SPECS = {
         items: {
           type: 'object',
           properties: {
-            op: { type: 'string', enum: ['add_named_item', 'add_from_search', 'place_on_day', 'set_stay', 'set_time'] },
+            op: { type: 'string', enum: ['add_named_item', 'add_from_search', 'place_on_day', 'remove_item', 'set_stay', 'set_time'] },
             args: { type: 'object' },
             as: { type: 'string' },
           },
