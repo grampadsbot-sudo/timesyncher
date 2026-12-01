@@ -77,11 +77,20 @@
         document.addEventListener('DOMContentLoaded', () => document.body.appendChild(order));
       }
       function appendSharedTrekBundle() {
-        const trek = document.createElement('script');
-        trek.type = 'module';
-        trek.crossOrigin = 'anonymous';
-        trek.src = '/assets/index-BKun7ofk.js';
-        document.head.appendChild(trek);
+        const preload = document.createElement('link');
+        preload.rel = 'modulepreload';
+        preload.crossOrigin = 'anonymous';
+        preload.href = '/assets/index-BKun7ofk.js';
+        document.head.appendChild(preload);
+        const mount = () => {
+          const trek = document.createElement('script');
+          trek.type = 'module';
+          trek.crossOrigin = 'anonymous';
+          trek.src = '/assets/index-BKun7ofk.js';
+          document.head.appendChild(trek);
+        };
+        if (document.getElementById('root') || document.readyState !== 'loading') mount();
+        else document.addEventListener('DOMContentLoaded', mount, { once: true });
       }
       function showSharedBootError(customerMessage) {
         const root = document.getElementById('root');

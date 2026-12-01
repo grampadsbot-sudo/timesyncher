@@ -66,9 +66,14 @@ window.startVkAdminReview = (() => {
       else if (artifacts?.failed) rows.push(statusRow('Dialog PDF could not be loaded.'));
       else if (artifacts) rows.push(statusRow('No Dialog PDF yet'));
     }
+    if (state.view === 'trip') {
+      const share = vac.shareSlug ? encodeURIComponent(vac.shareSlug) : '';
+      if (share) rows.push(actionRow('Open in new tab', `/shared/${share}/`, 'data-trip-open-tab="1" target="_blank" rel="noopener noreferrer"'));
+    }
     if (state.view === 'keepsake') {
       const share = vac.shareSlug ? encodeURIComponent(vac.shareSlug) : '';
       if (artifacts?.keepsakePdf) rows.push(actionRow('Keepsake PDF', `/api/admin/${tripPath}/keepsake-pdf`, 'data-keepsake-pdf download'));
+      if (share) rows.push(actionRow('Open in new tab', `/shared/${share}/journey?style=2&printMode=report&pdfReport=keepsake-style-2`, 'data-keepsake-open-tab="1" target="_blank" rel="noopener noreferrer"'));
       if (share) rows.push(actionRow('Generate', `/api/pdf/shared/${share}/report/keepsake-style-2.pdf`, 'data-keepsake-generate target="_blank" rel="noopener"'));
     }
     if (!rows.length) return '';
