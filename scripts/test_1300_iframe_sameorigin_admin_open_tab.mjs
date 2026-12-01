@@ -102,6 +102,8 @@ try {
     await embedHost.close();
 
     const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     const openMenu = async () => {
       await page.locator('#tripButton').click();
       await page.waitForFunction(() => document.getElementById('vacationDropdown')?.classList.contains('open'));
@@ -136,9 +138,15 @@ try {
     await tripPopup.locator('[data-ts-timeline-title]').first().waitFor({ timeout: 40000 });
     await tripPopup.close();
 
+    await page.route('**/ts-timeline-icon-patch.js', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await route.continue();
+    });
     await chooseView('Keepsake');
     const keepsakeFrame = page.frameLocator('[data-keepsake-frame]');
     await keepsakeFrame.locator('[data-ae-print="1"]').first().waitFor({ timeout: 40000, state: 'attached' });
+    await page.unroute('**/ts-timeline-icon-patch.js');
+    assert.deepEqual(pageErrors, [], 'shared iframe must wait for #root before mounting cached bundle');
 
     await openMenu();
     const keepsakeOpenTab = page.locator('#vacationDropdown [data-keepsake-open-tab="1"]');
