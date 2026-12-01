@@ -65,6 +65,7 @@ function sendJson(res, status, body) {
 }
 
 function tripRecord(id, title, destination, publicUrl) {
+  const built = Boolean(publicUrl);
   return {
     id,
     title,
@@ -73,6 +74,8 @@ function tripRecord(id, title, destination, publicUrl) {
     endDate: '2027-03-17',
     status: 'planning',
     publicUrl,
+    itineraryItemCount: built ? 1 : 0,
+    hasItineraryItems: built,
   };
 }
 
@@ -103,6 +106,8 @@ function appPayload(state, origin) {
         endDate: '2026-06-30',
         status: 'active',
         publicUrl: site,
+        itineraryItemCount: 1,
+        hasItineraryItems: true,
       },
       {
         id: 'trip-paris',

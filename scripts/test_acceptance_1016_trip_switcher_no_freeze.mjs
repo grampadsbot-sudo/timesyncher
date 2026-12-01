@@ -132,6 +132,8 @@ function appPayload(origin, tripId = '') {
         endDate: '2026-06-30',
         status: 'active',
         publicUrl: `${origin}/shared/${NYC_SLUG}/`,
+        itineraryItemCount: 1,
+        hasItineraryItems: true,
       },
       {
         id: 'trip-vegas-1016',
@@ -141,6 +143,8 @@ function appPayload(origin, tripId = '') {
         endDate: '2026-07-05',
         status: 'active',
         publicUrl: `${origin}/shared/${VEGAS_SLUG}/`,
+        itineraryItemCount: 1,
+        hasItineraryItems: true,
       },
     ],
     turns: [{

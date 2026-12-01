@@ -96,6 +96,7 @@ export async function loadVacationAppTripRows(db, session) {
       trips.metadata,
       (trips.id = ${session.trip_id}) as current,
       case when trips.customer_id = ${session.customer_id} then 'owner' else 'collaborator' end as role,
+      (select count(*)::int from "trip_things" tt where tt.trip_id = trips.id) as item_count,
       exists (
         select 1
         from "trip_things" tt

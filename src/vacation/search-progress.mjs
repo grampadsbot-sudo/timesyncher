@@ -128,7 +128,7 @@ export function applySearchProgressEvent(current, {
 
 export function searchProgressForClient(progress) {
   const state = normalizeSearchProgress(progress);
-  if (!state.jobId && state.stage === 'idle') return null;
+  if (!state.jobId && (state.stage === 'idle' || Object.keys(state.counts || {}).length === 0)) return null;
   return {
     jobId: state.jobId,
     seq: state.seq,
@@ -224,6 +224,9 @@ export async function syncSearchProgressStage(db, tripId, { publicUrl = '' } = {
 }
 
 export async function refreshSearchProgressFromTripThings(db, tripId, { jobId, stage = 'searching' } = {}) {
+  const current = await loadTripSearchProgress(db, tripId);
+  const activeJobId = cleanText(jobId, 80) || current.jobId;
+  if (!activeJobId || current.stage === 'failed' || current.stage === 'cancelled') return current;
   const rows = await db`
     select category, title, metadata, source
     from trip_things

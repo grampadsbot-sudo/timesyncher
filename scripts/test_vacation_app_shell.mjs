@@ -46,6 +46,7 @@ assert.doesNotMatch(page, /data-screen="itinerary"/);
 assert.doesNotMatch(page, /data-screen="thing"/);
 assert.doesNotMatch(page, /aria-label="Vacation path"/);
 assert.match(page, /workspace\.chat-only/);
+assert.match(page, /tripHasBuiltItinerary/);
 assert.match(page, /realSiteUrl/);
 assert.doesNotMatch(page, /class="mark"[^>]*>TS</);
 assert.match(page, /id="attachButton"[\s\S]*id="messageText"[\s\S]*id="voiceButton"[\s\S]*id="sendButton"/);

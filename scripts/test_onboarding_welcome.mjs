@@ -122,6 +122,8 @@ try {
     destination: 'zon-abcdef12',
     start_date: '2026-07-01',
     end_date: '2026-07-08',
+    itineraryItemCount: 2,
+    hasItineraryItems: true,
   };
   const stored = [];
   const welcomeClaims = new Set();

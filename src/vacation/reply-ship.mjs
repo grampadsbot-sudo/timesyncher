@@ -282,6 +282,14 @@ export async function persistVacationAppOutboundReply({
     where id = ${tripId}
     limit 1
   `;
+  const itineraryItemCount = Array.isArray(itinerary) ? itinerary.length : 0;
+  const vacationRow = vacationRows[0]
+    ? {
+      ...vacationRows[0],
+      item_count: vacationRows[0].item_count ?? itineraryItemCount,
+      has_items: vacationRows[0].has_items ?? (itineraryItemCount > 0),
+    }
+    : null;
   return {
     ...base,
     ok: true,
@@ -296,7 +304,7 @@ export async function persistVacationAppOutboundReply({
     savedThings: savedFields.savedThings,
     ...(deferredWork ? { deferredWork } : {}),
     ...(postReplyTimings ? { postReplyTimings } : {}),
-    vacation: vacationRows[0] ? vacationAppTripSummary(vacationRows[0]) : null,
+    vacation: vacationRow ? vacationAppTripSummary(vacationRow) : null,
     error: null,
   };
 }
