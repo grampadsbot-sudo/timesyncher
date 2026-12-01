@@ -29,6 +29,9 @@
     "capabilities": {
       "$ref": "#/$defs/capabilities"
     },
+    "account": {
+      "$ref": "#/$defs/account"
+    },
     "saved": {
       "$ref": "#/$defs/saved"
     },
@@ -1272,14 +1275,18 @@
             "view": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/id"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 280
               },
               "uniqueItems": true
             },
             "edit_after_accept": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/id"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 280
               },
               "uniqueItems": true
             }
@@ -1814,6 +1821,7 @@
       "properties": {
         "section": {
           "enum": [
+            "account",
             "capabilities",
             "saved",
             "disclosed",
@@ -1907,6 +1915,76 @@
         "age",
         "via",
         "turn"
+      ]
+    },
+    "account": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": [
+            "owner",
+            "collaborator",
+            "editor",
+            "viewer",
+            "unknown"
+          ]
+        },
+        "status": {
+          "enum": [
+            "owner_active",
+            "test_coupon",
+            "collaborator_active",
+            "pending",
+            "unknown"
+          ]
+        },
+        "plan": {
+          "enum": [
+            "single",
+            "unlimited",
+            "unknown"
+          ]
+        },
+        "coverage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "coupon": {
+          "type": "boolean"
+        },
+        "invites": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "held": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "accepted": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "held",
+            "pending",
+            "accepted"
+          ]
+        }
+      },
+      "required": [
+        "role",
+        "status",
+        "plan",
+        "coverage",
+        "coupon",
+        "invites"
       ]
     }
   }

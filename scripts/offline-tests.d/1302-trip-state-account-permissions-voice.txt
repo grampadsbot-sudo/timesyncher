@@ -1,0 +1,1 @@
+scripts/test_trip_state_account_permissions_voice.mjs
