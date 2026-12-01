@@ -146,20 +146,26 @@ function foldPdfLine(value) {
 }
 
 function wrapLines(text, maxChars = 92) {
-  const words = foldPdfLine(text).split(' ').filter(Boolean);
-  if (!words.length) return [''];
+  const paragraphs = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const lines = [];
-  let current = '';
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > maxChars && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
+  for (const paragraph of paragraphs) {
+    const words = foldPdfLine(paragraph).split(' ').filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
     }
+    let current = '';
+    for (const word of words) {
+      const next = current ? `${current} ${word}` : word;
+      if (next.length > maxChars && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = next;
+      }
+    }
+    if (current) lines.push(current);
   }
-  if (current) lines.push(current);
   return lines.length ? lines : [''];
 }
 
@@ -187,7 +193,12 @@ function buildToUnicodeCmap(usedGlyphs) {
   const entries = [...usedGlyphs.entries()]
     .filter(([gid]) => gid > 0)
     .sort((left, right) => left[0] - right[0]);
-  const bfchar = entries.map(([gid, codePoint]) => `<${hexPad(gid)}> <${hexPad(codePoint)}>`).join('\n');
+  const sections = [];
+  for (let index = 0; index < entries.length; index += 100) {
+    const chunk = entries.slice(index, index + 100);
+    const bfchar = chunk.map(([gid, codePoint]) => `<${hexPad(gid)}> <${hexPad(codePoint)}>`).join('\n');
+    sections.push(`${chunk.length} beginbfchar\n${bfchar}\nendbfchar`);
+  }
   return `/CIDInit /ProcSet findresource begin
 12 dict begin
 begincmap
@@ -197,9 +208,7 @@ begincmap
 1 begincodespacerange
 <0000> <FFFF>
 endcodespacerange
-${entries.length} beginbfchar
-${bfchar}
-endbfchar
+${sections.join('\n')}
 endcmap
 CMapName currentdict /CMap defineresource pop
 end
@@ -231,8 +240,7 @@ export function extractMinimalPdfText(pdfBuffer) {
   const cmapBodyMatch = pdf.match(/begincmap[\s\S]*?endcmap/);
   if (!cmapBodyMatch) return '';
   const gidToUnicode = new Map();
-  const bfcharBlock = cmapBodyMatch[0].match(/beginbfchar([\s\S]*?)endbfchar/);
-  if (bfcharBlock) {
+  for (const bfcharBlock of cmapBodyMatch[0].matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
     const pairs = bfcharBlock[1].match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g) || [];
     for (const pair of pairs) {
       const match = pair.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);

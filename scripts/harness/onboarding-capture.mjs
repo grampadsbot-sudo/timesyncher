@@ -5,6 +5,7 @@ import { purchaseEmail } from '../../src/vacation/email.mjs';
 import { resolvePlaywright } from './live-outputs.mjs';
 import { buildCustomerPdf } from './onboarding-pdf.mjs';
 import { assertCouponCode, isNonCouponPayment } from './coupon.mjs';
+import { formatInviteCaptureError, waitForSharedLanding } from './admin-onboarding-captures.mjs';
 import {
   ONBOARDING_ENGINE,
   ONBOARDING_SCREENS,
@@ -38,7 +39,11 @@ export function purchaseEmailSurface(contact, sessionToken, origin = '') {
 }
 
 function publicDetail(error) {
-  return String(error?.message || error || 'missing').replace(/session=[^&\s]+/gi, 'session=[redacted]').replace(/payment_intent=[^&\s]+/gi, 'payment_intent=[redacted]').slice(0, 240);
+  return String(error?.message || error || 'missing')
+    .replace(/session=[^&\s]+/gi, 'session=[redacted]')
+    .replace(/token=[^&\s]+/gi, 'token=[redacted]')
+    .replace(/payment_intent=[^&\s]+/gi, 'payment_intent=[redacted]')
+    .slice(0, 240);
 }
 
 function shotPath(dir, id, width) {
@@ -430,20 +435,20 @@ export async function captureInviteOnboarding({
         screen = 'first-view';
       }
       await goto(shared.href);
-      await page.getByText(title, { exact: false }).first().waitFor(inviteWait);
+      await waitForSharedLanding(page, title, inviteWait);
       const slug = shared.pathname.split('/')[2];
       const access = await page.evaluate(async (url) => {
-        const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+        const response = await fetch(url, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(20000) });
         return response.ok ? response.json() : null;
       }, `/api/shared/${slug}/edit-access`);
       if (access?.canEdit !== (role === 'web_editor') || (role === 'web_editor' && access.role !== role)) {
-        throw new Error('shared vacation access did not match the invited role');
+        throw new Error(`shared vacation access did not match ${role} (canEdit=${Boolean(access?.canEdit)}, role=${access?.role || 'none'})`);
       }
       await capture(role === 'viewer' ? 'shared-landing' : 'first-view');
     }
     return { uploaded, error: '' };
-  } catch {
-    return { uploaded, error: `${role}-${screen}-capture-or-upload-failed` };
+  } catch (error) {
+    return { uploaded, error: formatInviteCaptureError(role, screen, error) };
   } finally {
     await close();
   }

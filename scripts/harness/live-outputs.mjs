@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromeHits } from './chrome.mjs';
 import { nonEmpty, scrubFile } from './files.mjs';
 import { boundMediaPlayUrl } from '../../src/vacation/thing-media-bind.mjs';
-import { renderMinimalTextPdf } from '../../src/vacation/minimal-text-pdf.mjs';
+import { renderFallbackStoredDialogPdf } from '../dialog-pdf-beats.mjs';
 import { redactUrls } from './backends.mjs';
 import { redactText } from './redact.mjs';
 import { resolveDriveSha, stampMissingDriveSha, stampRunReplyBackend } from './drive-build.mjs';
@@ -183,26 +183,12 @@ export function stampLivePdf(doc, played) {
   return doc;
 }
 
-export function renderStoredDialog({ transcript, outDir, secrets, failed }) {
+export function renderStoredDialog({ transcript, outDir, secrets, failed, filename = 'dialog.pdf' }) {
   if (transcript?.live !== true || transcript.capture !== 'live-vacation-app'
     || (!transcript.turns?.length && !transcript.flaggedTurns?.length)) return null;
   const clean = (value) => redactUrls(redactText(value, secrets));
-  const lines = [
-    failed ? 'Run stopped early. This PDF shows the stored conversation.' : 'Stored conversation. The Dialog verification checks did not pass.',
-    ...transcript.turns.map((turn) => {
-      const speaker = turn.role === 'app' ? 'APP' : 'Customer';
-      const model = turn.role === 'app' && (turn.shippedModel || turn.modelId || turn.model?.responseModel);
-      const cost = turn.cost;
-      const measured = cost?.status === 'measured' && cost.currency === 'USD' && Number.isFinite(cost.dollars);
-      const details = [model, measured ? `USD ${cost.dollars}` : ''].filter(Boolean);
-      return clean(`Turn ${turn.turnIndex} ${speaker}${details.length ? ` (${details.join(', ')})` : ''}\n${turn.text}`);
-    }),
-    ...(transcript.flaggedTurns || []).map((turn) => clean(
-      `Customer line ${turn.n} FLAG: ${turn.reason}${turn.code ? ` (${turn.code})` : ''}\n${turn.text}`,
-    )),
-  ];
-  const out = path.join(outDir, 'dialog.pdf');
-  fs.writeFileSync(out, renderMinimalTextPdf({ title: 'Vacay Keepsake Dialog', lines }));
+  const out = path.join(outDir, filename);
+  fs.writeFileSync(out, renderFallbackStoredDialogPdf(transcript, { failed, redact: clean }));
   return { ok: true, out };
 }
 

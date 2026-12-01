@@ -1,5 +1,49 @@
-import { applyProductKeepsakeOverrides, keepsakeListBuckets } from './keepsake-product-overrides.mjs';
+import { applyProductKeepsakeOverrides, keepsakeListBuckets, resolveThingCoords } from './keepsake-product-overrides.mjs';
 import { renderMinimalTextPdf } from './minimal-text-pdf.mjs';
+import { isTripThingName, normalizeTripThingName } from './trip-thing-name-shape.mjs';
+
+const VERIFIED_PLACE_SOURCES = new Set([
+  'prior_db',
+  'osm',
+  'vk-search',
+  'tavily',
+  'mcp_import',
+  'mcp_update',
+  'booking',
+]);
+
+const LEADING_FRAGMENT_WORDS = new Set([
+  'and', 'or', 'but', 'so', 'because', 'if', 'when', 'while', 'unless', 'though',
+  'although', 'since', 'until', 'then', 'also', 'plus', 'except', 'instead', 'otherwise', 'however',
+  'with', 'without', 'for', 'from', 'to', 'into', 'onto', 'in', 'on', 'at', 'by', 'about',
+  'after', 'before', 'during', 'between', 'near', 'around', 'over', 'under', 'through', 'across', 'toward', 'towards',
+  'hi', 'hey', 'hello', 'ok', 'okay', 'yes', 'yeah', 'yep', 'yup', 'sure', 'thanks', 'thank', 'please', 'sorry',
+  'actually', 'maybe', 'probably', 'possibly', 'definitely', 'just', 'really', 'basically', 'honestly',
+  'wait', 'hmm', 'well', 'great', 'awesome', 'perfect', 'sounds', 'got', 'fine', 'alright', 'cool', 'nice',
+  'keep', 'keeping', 'make', 'making', 'add', 'adding', 'put', 'putting', 'move', 'moving',
+  'change', 'changing', 'switch', 'switching', 'skip', 'skipping', 'remove', 'removing', 'drop', 'dropping',
+  'swap', 'swapping', 'book', 'booking', 'check', 'checking', 'grab', 'grabbing', 'pick', 'picking',
+  'find', 'finding', 'look', 'looking', 'want', 'wanting', 'need', 'needing', 'prefer', 'preferring',
+  'try', 'trying', 'plan', 'planning', 'tell', 'show', 'give', 'let', 'lets', 'send', 'invite', 'share',
+  'save', 'lock', 'confirm', 'repeat', 'use', 'apply', 'rest', 'resting', 'arrive', 'arriving',
+  'leave', 'leaving', 'head', 'heading', 'stay', 'staying', 'avoid', 'avoiding', 'limit', 'limiting',
+  'watch', 'watching', 'remember', 'note',
+]);
+
+const INTERNAL_SLUG_RE = /^(?:shell|intake|trip|place|item)-[a-z0-9-]+$/i;
+const LEADING_MARKUP_RE = /^(?:[-*•>#"'\u2018\u2019\u201c\u201d(\[{]|\d+[.)]\s)/;
+const INLINE_GARBAGE_RE = /\*\*|__|`|https?:\/\/|\/shared\/|@|\.{3}|\u2026|\|/i;
+const TRAILING_PUNCT_RE = /[,;:\-\u2013\u2014]\s*$/;
+const TRAILING_FUNCTION_WORD_RE = /\b(?:and|or|but|with|without|for|to|in|on|at|of|the|a|an|if|so|that|which|from|about|into|onto|because|while|when)\s*$/i;
+const BARE_TIME_LABEL_RE = /^(?:day\s*\d+|(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?|morning|afternoon|evening|night|tonight|tomorrow|today|first\s+day|last\s+day|arrival\s+day|departure\s+day|early\s+entry|early\s+bedtime|midday|later)$/i;
+const MONTH_LONG_NAMES = Array.from({ length: 12 }, (_, idx) => (
+  new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(0, idx, 1)))
+    .toLowerCase()
+));
+const META_CONVERSATION_RE = /\$\s*\d|\b(?:per\s+(?:year|night|person|day|seat)|budget|mid-?range|low-?cost|affordable|expensive|coupon|promo\s+code|household\s+plan|unlimited\s+vacations|collaborat\w*|edit\s+access|view\s+access|email\s+invite|website\s+edit\w*|keepsake|itinerary|app\s+steps|account\s+holder|seat\s+price)\b/i;
+const PARTY_COMPOSITION_RE = /\b(?:\d+\s+(?:adults?|kids?|children|teens?|people|travelers?|guests?|days?|nights?)|ages?\s+\d+|twins?\s+age|family\s+of\s+\d+|my\s+(?:wife|husband|kids?|family|mom|dad|partner|friend))\b/i;
+const LOWER_PRONOUN_RE = /\b(?:my|our|your|their|we|you|they|us|them|me|myself|ourselves|yourself)\b/;
 
 function text(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
@@ -90,21 +134,123 @@ function tripHeading(shared = {}) {
   return dates ? `${title} (${dates})` : title;
 }
 
+function assignedPlaceIds(shared = {}) {
+  const ids = new Set();
+  const assignments = shared.assignments && typeof shared.assignments === 'object' ? shared.assignments : {};
+  for (const list of Object.values(assignments)) {
+    for (const entry of Array.isArray(list) ? list : []) {
+      const id = entry?.place_id ?? entry?.place?.id;
+      if (id != null && String(id).trim()) ids.add(String(id));
+    }
+  }
+  return ids;
+}
+
+function sourceTag(place = {}, override = {}) {
+  const candidates = [
+    typeof place.source === 'string' ? place.source : place.source?.source,
+    typeof override.source === 'string' ? override.source : override.source?.source,
+    place.sourceRecord?.source,
+    override.sourceRecord?.source,
+  ];
+  return candidates.map((value) => text(value).toLowerCase()).find(Boolean) || '';
+}
+
+function hasStructuredPlaceMetadata(place = {}, override = {}) {
+  if (resolveThingCoords(place, override)) return true;
+  if (text(place.sourceRef?.id || override.sourceRef?.id)) return true;
+  if (VERIFIED_PLACE_SOURCES.has(sourceTag(place, override))) return true;
+  const fields = thingFields(place, override);
+  return Boolean(fields.address || fields.phone || fields.website || fields.rating);
+}
+
+function isBareMonthDay(name) {
+  const m = name.match(/^([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/i);
+  if (!m) return false;
+  const monthToken = m[1].toLowerCase();
+  const dayNum = Number(m[2]);
+  if (dayNum < 1 || dayNum > 31 || monthToken.length < 3) return false;
+  return MONTH_LONG_NAMES.some((full) => full === monthToken || (monthToken.length <= 4 && full.startsWith(monthToken)));
+}
+
+function isUnassignedChatFragment(rawName) {
+  const name = text(rawName);
+  if (!name || name.length < 2) return true;
+  if (INTERNAL_SLUG_RE.test(name)) return true;
+  if (LEADING_MARKUP_RE.test(name) || INLINE_GARBAGE_RE.test(name) || TRAILING_PUNCT_RE.test(name)) return true;
+  if ((name.match(/\(/g) || []).length !== (name.match(/\)/g) || []).length) return true;
+  if (!isTripThingName(name)) return true;
+  if (TRAILING_FUNCTION_WORD_RE.test(name)) return true;
+  if (BARE_TIME_LABEL_RE.test(name) || isBareMonthDay(name) || META_CONVERSATION_RE.test(name) || PARTY_COMPOSITION_RE.test(name)) return true;
+  if (LOWER_PRONOUN_RE.test(name)) return true;
+  const words = name.split(/\s+/).filter(Boolean);
+  const firstWord = words[0].toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+  if (LEADING_FRAGMENT_WORDS.has(firstWord)) return true;
+  const capitalized = words.filter((word) => /^\p{Lu}/u.test(word)).length;
+  if (words.length > 5 && capitalized === 0) return true;
+  if (words.length > 7 && capitalized < 2) return true;
+  return false;
+}
+
+export function isKeepsakeReportPlace(row = {}, { assignedIds = new Set() } = {}) {
+  const place = row?.place && typeof row.place === 'object' ? row.place : row;
+  const override = row?.override && typeof row.override === 'object' ? row.override : {};
+  const name = text(place?.name || place?.title || override?.title);
+  if (!name) return false;
+  const isAssigned = (place?.id != null && assignedIds.has(String(place.id)))
+    || (Array.isArray(override.dayIds) && override.dayIds.length > 0);
+  if (isAssigned) return true;
+  if (INTERNAL_SLUG_RE.test(name)) return false;
+  if (hasStructuredPlaceMetadata(place, override)) {
+    return !INLINE_GARBAGE_RE.test(name) && isTripThingName(name);
+  }
+  return !isUnassignedChatFragment(name);
+}
+
+function filterKeepsakeReportRows(rows = [], prepared = {}) {
+  const assignedIds = assignedPlaceIds(prepared);
+  const kept = rows.filter((row) => isKeepsakeReportPlace(row, { assignedIds }));
+  const assignedKeys = new Set();
+  for (const row of kept) {
+    const place = row.place || {};
+    const override = row.override || {};
+    const isAssigned = (place.id != null && assignedIds.has(String(place.id)))
+      || (Array.isArray(override.dayIds) && override.dayIds.length > 0);
+    if (!isAssigned) continue;
+    const key = normalizeTripThingName(text(place.name || place.title || override.title));
+    if (key) assignedKeys.add(key);
+  }
+  const seenUnassigned = new Set();
+  return kept.filter((row) => {
+    const place = row.place || {};
+    const override = row.override || {};
+    const isAssigned = (place.id != null && assignedIds.has(String(place.id)))
+      || (Array.isArray(override.dayIds) && override.dayIds.length > 0);
+    if (isAssigned) return true;
+    const key = normalizeTripThingName(text(place.name || place.title || override.title));
+    if (!key) return false;
+    if (assignedKeys.has(key) || seenUnassigned.has(key)) return false;
+    seenUnassigned.add(key);
+    return true;
+  });
+}
+
 function rowsForSlug(shared = {}, slug = '') {
   const prepared = applyProductKeepsakeOverrides(shared);
   const buckets = keepsakeListBuckets(prepared);
-  if (slug === 'restaurants') return buckets.Restaurants;
-  if (slug === 'stores') return buckets.Stores;
-  if (slug === 'rest') return buckets['Shows, Tours and the Rest'];
-  if (slug === 'complete-list') {
-    return [
+  let rows = [];
+  if (slug === 'restaurants') rows = buckets.Restaurants;
+  else if (slug === 'stores') rows = buckets.Stores;
+  else if (slug === 'rest') rows = buckets['Shows, Tours and the Rest'];
+  else if (slug === 'complete-list') {
+    rows = [
       ...buckets.Restaurants,
       ...buckets.Stores,
       ...buckets['Shows, Tours and the Rest'],
       ...buckets.Hotels,
     ];
   }
-  return [];
+  return filterKeepsakeReportRows(rows, prepared);
 }
 
 function dailyRows(shared = {}, dayNumber = 1) {

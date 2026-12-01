@@ -3,7 +3,7 @@ import path from 'node:path';
 import { buildFeedbackArtifact } from '../../src/vacation/vk-admin-feedback.mjs';
 import { scoreCustomerCheckpoints } from '../customer_suite/ssr/scorer.mjs';
 import { collectLiveSsrCheckpoint, createLiveSsrRespond } from './live-ssr.mjs';
-import { renderDialog } from './live-outputs.mjs';
+import { renderDialog, renderStoredDialog } from './live-outputs.mjs';
 import { storeDialogPdf } from './admin-review-artifacts.mjs';
 
 export async function primeLiveSsr({ liveCustomer, story, ready, bannedHosts, customerAskFromEnv }) {
@@ -71,6 +71,7 @@ export function createLiveSsrHarness({
   }
 
   async function renderLiveDialogWithSsr(ssrRecord) {
+    const transcript = stampLivePdf(storedTranscript, played);
     const ssrDialog = await renderDialog({
       token: created.token,
       outDir,
@@ -80,13 +81,18 @@ export function createLiveSsrHarness({
       fetchImpl,
       replyBackend,
       ssrSummary: ssrRecord,
-      loadTranscript: async () => stampLivePdf(storedTranscript, played),
+      loadTranscript: async () => transcript,
       redactForAdmin: true,
     });
-    try {
-      adminArtifacts.dialogPdf = await storeDialogPdf(putArtifact, tripId, ssrDialog);
-    } catch (error) {
-      recordArtifactFailure(adminArtifacts, 'dialog-pdf-upload-failed', error);
+    const upload = ssrDialog.ok
+      ? ssrDialog
+      : (!adminArtifacts.dialogPdf ? renderStoredDialog({ transcript, outDir, secrets, failed: Boolean(played.reason) }) : null);
+    if (upload) {
+      try {
+        adminArtifacts.dialogPdf = await storeDialogPdf(putArtifact, tripId, upload);
+      } catch (error) {
+        recordArtifactFailure(adminArtifacts, 'dialog-pdf-upload-failed', error);
+      }
     }
     return ssrDialog;
   }

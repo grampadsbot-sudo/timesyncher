@@ -29,6 +29,8 @@ import { DIALOG_TEST_FINGERPRINT, INTERIM_MODEL, bakeoffTierModels, isBakeoffMod
 import { pdfTextHasSha, readTipSha } from './void-stale-build.mjs';
 import { buildUsedVsTipLine, driveBanner, driveShaFromTranscript, isUntrustedPack } from './build-used-vs-tip.mjs';
 import { attachSsrToDialogPack } from './customer_suite/ssr/dialog-hook.mjs';
+import { collectPriorityBeatIndex, formatPriorityBeatIndex, orderedDialogTurns, renderFallbackStoredDialogPdf, turnBeatLabel } from './dialog-pdf-beats.mjs';
+export { collectPriorityBeatIndex, formatPriorityBeatIndex, renderFallbackStoredDialogPdf };
 const V6_GPT5_MINI_P50_MS = 28834;
 const V6_GPT5_MINI_P95_MS = 39693;
 const ROSTER_NAMES = ['Kimberly', 'Tyler', 'Lauren'];
@@ -551,7 +553,8 @@ export function dialogPackTitle(trip) {
 }
 
 export function liveV7Pack(doc, shape) {
-  const generated = (doc.turns || []).filter((turn) => turn.role === 'app' && turn.jev?.jevRan === true);
+  const orderedTurns = orderedDialogTurns(doc.turns);
+  const generated = orderedTurns.filter((turn) => turn.role === 'app' && turn.jev?.jevRan === true);
   const labeledOf = (turn) => {
     const raw = Number(turn.quality?.scoreRaw);
     if (Number.isFinite(raw)) {
@@ -638,12 +641,14 @@ export function liveV7Pack(doc, shape) {
       ['tier_models', 'dialog-runners/tier_models.json'],
     ],
     roster: assertRosterRoleBlock(doc),
-    beats: [...new Set(generated.flatMap((turn) => (Array.isArray(turn.beats) ? turn.beats : [])))].join(', ') || '(none stored)',
+    beats: formatPriorityBeatIndex({ ...doc, turns: orderedTurns }),
+    priority_beat_index: collectPriorityBeatIndex({ ...doc, turns: orderedTurns }),
     judge: `response_ready=${responseReady} · needs_repair=${needsRepair > 0}. scores: mean ${meanQuality} on the Jev labeled scale (raw + 1). Jev scored every generated reply.`,
-    turns: [...(doc.turns || []).map((turn) => {
+    turns: [...orderedTurns.map((turn, index) => {
       const app = turn.role === 'app';
       const generatedTurn = app && turn.jev?.jevRan === true;
-      const beat = Array.isArray(turn.beats) && turn.beats.length ? turn.beats.join(',') : (generatedTurn ? 'live' : 'open');
+      const priorCustomer = orderedTurns.slice(0, index).reverse().find((item) => item.role === 'customer') || null;
+      const beat = turnBeatLabel(turn, priorCustomer);
       const model = modelIdOf(turn);
       const meta = [`n=${turn.turnIndex}`, `beat=${beat}`];
       if (generatedTurn) meta.push(`model=${model}`, `tier=${turn.jev.modelTier}`);
@@ -653,29 +658,17 @@ export function liveV7Pack(doc, shape) {
       const maxTokens = Number(turn.maxTokens ?? turn.model?.maxTokens ?? 900);
       const speaker = app ? 'APP' : String(turn.speakerName || name).split(/\s+/)[0].toUpperCase();
       return {
-        label: `T${turn.turnIndex} ${speaker}`,
-        meta: meta.join(' · '),
-        app,
-        text: String(turn.text || ''),
+        label: `T${turn.turnIndex} ${speaker}`, meta: meta.join(' · '), app, text: String(turn.text || ''),
         item34_flag: doc.contentFails?.includes(item34Finding(turn)) ? item34Finding(turn) : '',
-        rewrite_label: shippedRewriteLabel(turn),
-        jev_ran: generatedTurn ? jevRanLine(turn) : '',
-        producer_log: app ? producerLogLine(turn) : '',
-        quality: generatedTurn ? qualityBar(turn) : '',
+        rewrite_label: shippedRewriteLabel(turn), jev_ran: generatedTurn ? jevRanLine(turn) : '',
+        producer_log: app ? producerLogLine(turn) : '', quality: generatedTurn ? qualityBar(turn) : '',
         interim_flag: (doc.interimFlags || []).includes(`turn ${turn.turnIndex} rewrite has no real interim reply`) ? `FLAG. turn ${turn.turnIndex} rewrite has no real interim reply. Not invented.` : '',
-        timing: generatedTurn ? formatLiveTimingLine({
-          gen,
-          model,
-          tier: turn.jev.modelTier,
-          jevMs,
-          maxTokens, backend: String(turn.backend || turn.model?.backend || '').trim(),
-        }) : '',
+        timing: generatedTurn ? formatLiveTimingLine({ gen, model, tier: turn.jev.modelTier, jevMs, maxTokens, backend: String(turn.backend || turn.model?.backend || '').trim() }) : '',
       };
     }), ...(doc.flaggedTurns || []).map((turn) => ({
       label: `CUSTOMER LINE ${turn.n} FLAG`,
       meta: `${turn.reason}${turn.code ? ` (${turn.code})` : ''}${turn.httpStatus ? ` · HTTP ${turn.httpStatus}` : ''}`,
-      app: false,
-      text: String(turn.text || ''),
+      app: false, text: String(turn.text || ''),
     }))],
   }, doc.ssrSummary || doc.ssr || null);
 }
@@ -794,15 +787,11 @@ export function assertJevRewriteLabels(doc, pdfText) {
 }
 
 export function renderLiveTranscriptPdf(doc, options = {}) {
+  if (options.fallbackStored) return renderFallbackStoredDialogPdf(doc, options);
   let refusal = '';
   let checked = doc;
   if (options.recordRefusals) {
-    try {
-      checked = assertLiveTranscript(doc, options);
-    } catch (error) {
-      refusal = error.message;
-      checked = doc;
-    }
+    try { checked = assertLiveTranscript(doc, options); } catch (error) { refusal = error.message; checked = doc; }
   } else {
     checked = assertLiveTranscript(doc, options);
   }
@@ -811,17 +800,24 @@ export function renderLiveTranscriptPdf(doc, options = {}) {
     void: doc.void === true || String(doc.deployBanner || '').startsWith('VOID'),
     deployBanner: [doc.deployBanner, refusal].filter(Boolean).join(' '),
   };
-  const shape = assessPackShape(checked, { ...options, skipAssert: Boolean(refusal) });
-  const pack = liveV7Pack(checked, shape);
+  let pack;
+  try {
+    const shape = assessPackShape(checked, { ...options, skipAssert: Boolean(refusal) });
+    pack = liveV7Pack(checked, shape);
+  } catch (error) {
+    if (options.recordRefusals) return renderFallbackStoredDialogPdf(checked, options);
+    throw error;
+  }
   const script = fileURLToPath(new URL('./live_v7_dialog_pdf.py', import.meta.url));
   const args = !refusal && options.recordItem34 && pack.content_fails.length ? [script, '--record-item34'] : [script];
   const result = spawnSync('python3', args, { input: JSON.stringify(pack), maxBuffer: 16 * 1024 * 1024 });
   if (result.status !== 0) {
+    if (options.recordRefusals) return renderFallbackStoredDialogPdf(checked, options);
     throw new Error(`refused: v7 PDF chrome failed: ${result.stderr?.toString() || result.status}`);
   }
   const pdf = Buffer.from(result.stdout);
   if (options.recordRefusals) {
-    try { assertJevRewriteLabels(checked, extractPdfText(pdf)); } catch {}
+    try { assertJevRewriteLabels(checked, extractPdfText(pdf)); } catch (error) { void error; }
   } else {
     assertJevRewriteLabels(checked, extractPdfText(pdf));
   }
@@ -896,7 +892,8 @@ function qaInput(doc, shape) {
     dpl: shape.dpl,
     voice: shape.voiceStatus,
     capture: shape.capture,
-    turns: doc.turns.map((turn) => ({
+    priority_beats: collectPriorityBeatIndex(doc),
+    turns: orderedDialogTurns(doc.turns).map((turn) => ({
       n: turn.turnIndex,
       speaker: turn.role === 'app' ? `APP to ${doc.targetPerson}` : doc.targetPerson,
       role: turn.role,
@@ -924,9 +921,11 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.out) throw new Error('refused: --out PDF path is required');
   const recordItem34 = args['record-item34'] === true;
-  const transcript = assertLiveTranscript(await loadTranscript(args), { recordItem34 });
+  const fallbackStored = args['fallback-stored'] === true;
+  const loaded = await loadTranscript(args);
+  const transcript = fallbackStored ? { ...loaded, turns: orderedDialogTurns(loaded?.turns) } : assertLiveTranscript(loaded, { recordItem34 });
   let driveSha = '';
-  if (!args.fixture) {
+  if (!args.fixture && !fallbackStored) {
     try {
       driveSha = driveShaFromTranscript(transcript);
       transcript.buildVsTip = buildUsedVsTipLine(driveSha, readTipSha());
@@ -936,16 +935,8 @@ async function main() {
       exitUntrusted(error);
     }
   }
-  const shape = assessPackShape(transcript, {
-    trip: args.trip,
-    head: args.head,
-    dpl: args.dpl, recordItem34,
-  });
-  const pdf = renderLiveTranscriptPdf(transcript, {
-    trip: args.trip,
-    head: args.head,
-    dpl: args.dpl, recordItem34,
-  });
+  const shape = assessPackShape(transcript, { trip: args.trip, head: args.head, dpl: args.dpl, recordItem34, skipAssert: fallbackStored });
+  const pdf = renderLiveTranscriptPdf(transcript, { trip: args.trip, head: args.head, dpl: args.dpl, recordItem34, fallbackStored });
   const labelCounts = jevRewriteLabelCounts(transcript, extractPdfText(pdf));
   const rendered = extractPdfText(pdf);
   if (driveSha && (!rendered.includes(driveSha) || !rendered.includes('build used vs tip:'))) {
