@@ -112,8 +112,10 @@ export async function postReservationChatTurn(db, {
   body,
   reservationCard = null,
   extraPayload = {},
+  liveTranscript = null,
   now = () => new Date(),
 }) {
+  void now;
   const normalizedTripId = cleanText(tripId, 80);
   if (!normalizedTripId) return null;
   let resolvedOwnerId = cleanText(ownerCustomerId, 80) || null;
@@ -123,7 +125,6 @@ export async function postReservationChatTurn(db, {
   }
   if (!resolvedOwnerId) return null;
   const text = cleanText(body, 2000);
-  const at = now().toISOString();
   const payload = {
     source: 'vacation_app',
     surface: 'vacation-app',
@@ -132,7 +133,7 @@ export async function postReservationChatTurn(db, {
     ...(forEmail ? { forEmail: cleanText(forEmail, 180).toLowerCase() } : {}),
     ...(reservationCard ? { reservationCard } : {}),
     ...asObject(extraPayload),
-    liveTranscript: { role: 'app', text, at },
+    ...(liveTranscript ? { liveTranscript } : {}),
   };
   const rows = await db`
     insert into transcript_turns (
