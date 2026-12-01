@@ -47,7 +47,7 @@ const modelServer = http.createServer((req, res) => {
     modelRequests.push(body);
     const raw = JSON.stringify({
       text: `Honest survey response based on ${body.transcript?.length || 0} turns so far.`,
-      model: 'grok-4.7-fixture',
+      model: 'fixture-stub',
       cost: { amount: 0.001, unit: 'usd' },
     });
     res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(raw) });

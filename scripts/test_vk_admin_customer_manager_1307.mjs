@@ -186,7 +186,7 @@ const modelServer = http.createServer((req, res) => {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
     const raw = JSON.stringify({
       text: 'Let us stay near the parks and keep afternoons open for pool time.',
-      model: 'grok-4.7-fixture',
+      model: 'fixture-stub',
       cost: { amount: 0.001, unit: 'usd' },
       customer_manager: { ...cmTurn1, turn: Number(body.index || 0) + 1 },
     });
