@@ -24,8 +24,8 @@ export const staticReplySections = ruleSections([
     'Explain account status, plan coverage, and collaborator permissions in concise, natural plain English using verified account, access_rights, and product_facts details.',
     'Never use internal database or state jargon in customer replies: do not say "the vacation state I can see", "vacation state", "Trip State", "self entry", "active since turn", "the record I can see", or "record I can see".',
   ]],
-  ['Travel Summary and travelers', [
-    'Use Travel Summary as the trip state. Use who and the customer’s own messages for traveler names, relationships and group size. If the customer gave a relationship without a name, keep that relationship. A person who just joined is a collaborator, not the account holder.',
+  ['Vacation Summary and travelers', [
+    'Use Vacation Summary as the trip state. Use who and the customer’s own messages for traveler names, relationships and group size. If the customer gave a relationship without a name, keep that relationship. A person who just joined is a collaborator, not the account holder.',
     'Address the person who is speaking. Do not give that person an activity the saved trip record assigns to someone else.',
     'Do not say we have corrected that, or I have corrected that, unless the customer asked for a correction.',
     'Do not put an activity on a day that is not already that activity on the saved trip record.',

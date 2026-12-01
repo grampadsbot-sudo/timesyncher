@@ -5,7 +5,7 @@ window.startVkAdminReview = (() => {
   const check = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m20 6-11 11-5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const brandLockup = '<div class="brand vk-app-brand" data-vk-wordmark="1"><img class="mark" src="/brand/vk-book-logo.svg" alt="Vacay Keepsake" width="28" height="30" /><span class="vk-print-wordmark">vacay <i>keepsake</i></span></div>';
   const views = [
-    ['dialog', 'Dialog'], ['turns', 'Turns'], ['travel-summary', 'Travel Summary'], ['feedback', 'Feedback & QA'],
+    ['dialog', 'Dialog'], ['turns', 'Turns'], ['travel-summary', 'Vacation Summary'], ['feedback', 'Feedback & QA'],
     ['trip', 'Vacation site'], ['keepsake', 'Keepsake'],
     ['onboarding', 'Onboarding'], ['captures', 'Chat screenshots'], ['vacations', 'All vacations'],
   ];
@@ -364,16 +364,16 @@ window.startVkAdminReview = (() => {
 
   function travelSummary(vac) {
     const result = state.travelSummaries.get(vac.tripId);
-    if (!result) return '<p class="admin-empty" role="status">Loading Travel Summary…</p>';
-    if (result.failed) return '<p class="admin-empty" role="status">Travel Summary could not be loaded.</p>';
+    if (!result) return '<p class="admin-empty" role="status">Loading Vacation Summary…</p>';
+    if (result.failed) return '<p class="admin-empty" role="status">Vacation Summary could not be loaded.</p>';
     const { snapshots, capabilities, timing } = result;
     if (!snapshots.length) {
-      return `<section class="admin-travel" aria-label="Travel Summary"><p class="admin-empty" role="status">No customer turns recorded for this vacation.</p>${travelSummaryCapabilities(capabilities)}${travelTiming(timing)}</section>`;
+      return `<section class="admin-travel" aria-label="Vacation Summary"><p class="admin-empty" role="status">No customer turns recorded for this vacation.</p>${travelSummaryCapabilities(capabilities)}${travelTiming(timing)}</section>`;
     }
     const chosen = snapshots.findIndex(({ turnId }) => turnId === state.travelSummaryTurn);
     const index = chosen < 0 ? snapshots.length - 1 : chosen;
     const snapshot = snapshots[index];
-    return `<section class="admin-travel" aria-label="Travel Summary">
+    return `<section class="admin-travel" aria-label="Vacation Summary">
       <div class="admin-travel-scrubber">
         <label for="adminTravelTurn">Turn</label>
         <button type="button" data-travel-step="-1" aria-label="Previous turn"${index === 0 ? ' disabled' : ''}>${chevron}</button>
@@ -756,7 +756,7 @@ window.startVkAdminReview = (() => {
   }
 
   async function loadTravelSummary(id) {
-    const result = await api(`${artifactsPath(id)}/travel-summary`).catch(() => null);
+    const result = await api(`${artifactsPath(id)}/vacation-summary`).catch(() => null);
     state.travelSummaries.set(id, result?.res.ok ? result.data : { failed: true });
     if (viewTrip() !== id) return;
     const vac = state.details.get(id);

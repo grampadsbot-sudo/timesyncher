@@ -199,7 +199,7 @@ try {
       if (!(await showTest.isChecked())) await showTest.check();
       await page.getByRole('button', { name: 'Open Synthetic Setup', exact: true }).first().click();
       await page.locator('#tripButton').click();
-      await page.getByRole('option', { name: 'Travel Summary', exact: true }).click();
+      await page.getByRole('option', { name: 'Vacation Summary', exact: true }).click();
       const conversationRegion = page.getByRole('region', { name: 'Conversation management' });
       await conversationRegion.waitFor();
       assert.equal(await conversationRegion.locator('details').evaluate((el) => el.open), false);
@@ -230,7 +230,7 @@ try {
             ? null : [node.tagName, rect.left, rect.right, node.scrollWidth, node.clientWidth];
         }).filter(Boolean);
       });
-      assert.deepEqual(overflow, [], `admin travel summary must not overflow at ${viewport.width}px`);
+      assert.deepEqual(overflow, [], `admin vacation summary must not overflow at ${viewport.width}px`);
       await page.close();
     }
   } finally {

@@ -108,4 +108,4 @@ assert.equal(goalParts[0], hidden[0]);
 assert.match(goalParts.slice(1).join('\n\n'), /prior customer turns/i);
 assert.equal(simulatorPayload.disclosure?.instructions, goalParts.slice(1).join('\n\n'));
 
-console.log('PASS Travel Summary disclosure, Haiku/Jev, same-tier rewrite, and simulator payload');
+console.log('PASS Vacation Summary disclosure, Haiku/Jev, same-tier rewrite, and simulator payload');
