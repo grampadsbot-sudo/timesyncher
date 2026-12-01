@@ -1,26 +1,42 @@
 import { createTripStateActions } from './trip-state-actions.mjs';
 import { tripStateActionsEnabled } from './trip-state-actions-enabled.mjs';
-import { readTripStateSite, withoutPreviousSystemPlan } from './trip-state-action-site.mjs';
+import { readTripStateSite, sanitizeCustomerTripTitle, withoutPreviousSystemPlan } from './trip-state-action-site.mjs';
 import { createTripStateActionStore } from './trip-state-action-store.mjs';
 import { buildProactivePlan, proactiveCriteria, proactiveResearchKey } from './trip-state-proactive-plan.mjs';
 import { searchProactiveItinerary } from './trip-state-proactive-research.mjs';
 import { createTripStateRevisionStore } from './trip-state-revision-store.mjs';
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const EXPLICIT_DATE_CHANGE_RE = /\b(?:move|change|shift|push|reschedule|update|switch|adjust|extend|shorten|cut|trim|shrink)\s+(?:the\s+|our\s+|my\s+)?(?:trip|vacation|dates|stay|itinerary|check-?in|check-?out|start\s+date|end\s+date|return\s+date|arrival|departure|it)\b|\b(?:new|different)\s+dates\b|\bchanged\s+(?:the\s+|our\s+|my\s+)?dates\b|\bconfirm(?:ed|ing)?\s+(?:the\s+|a\s+)?(?:new\s+)?(?:date|dates|trip\s+dates?)\s+change\b|\bactually\b[^.!?]{0,40}\b(?:let(?:'|’)s|let\s+us|move|change|switch|make\s+it|do|go)\b|\binstead\s+of\b/i;
+const EXPLICIT_SINGLE_DAY_RE = /\b(?:1|one)[- ]day\b|\bsingle[- ]day\b|\bday\s+trip\b|\b(?:just|only)\s+(?:1|one)\s+day\b|\bshorten(?:ed|ing)?\b[^.!?]{0,40}\b(?:1|one)\s+day\b|\bsame[- ]day\s+(?:trip|return)\b/i;
 
-function verifiedHeaderDelta(classification, text) {
+function explicitYearsInText(text) {
+  return [...new Set([...String(text || '').matchAll(/\b(20\d{2})\b/g)].map((match) => match[1]))];
+}
+
+export function verifiedHeaderDelta(classification, text) {
   if (classification?.ok !== true) return {};
-  const request = String(text || '').toLowerCase();
+  const rawText = String(text || '');
+  const request = rawText.toLowerCase();
   const rawDest = String(classification.destination || '').trim().slice(0, 180);
   const destination = rawDest && request.includes(rawDest.toLowerCase()) ? rawDest : null;
+  const startDate = String(classification.startDate || '').trim();
+  const endDate = String(classification.endDate || '').trim();
+  const statedYears = explicitYearsInText(rawText);
+  const yearMatchesText = !statedYears.length
+    || (statedYears.includes(startDate.slice(0, 4)) && statedYears.includes(endDate.slice(0, 4)));
   const validDates = classification.hasDates === true
-    && isoDate.test(String(classification.startDate || ''))
-    && isoDate.test(String(classification.endDate || ''))
-    && classification.startDate <= classification.endDate;
+    && isoDate.test(startDate)
+    && isoDate.test(endDate)
+    && startDate <= endDate
+    && yearMatchesText;
   return {
     destination,
-    startDate: validDates ? classification.startDate : null,
-    endDate: validDates ? classification.endDate : null,
+    startDate: validDates ? startDate : null,
+    endDate: validDates ? endDate : null,
+    confirmDateChange: validDates && EXPLICIT_DATE_CHANGE_RE.test(rawText),
+    confirmSingleDay: validDates && EXPLICIT_SINGLE_DAY_RE.test(rawText),
+    statedYears,
   };
 }
 
@@ -70,8 +86,9 @@ export async function prepareProactiveTripState({
   if (existingReady) return existingReady;
 
   const delta = verifiedHeaderDelta(classification, text);
+  const titleNeedsClean = Boolean(trip.title && sanitizeCustomerTripTitle(trip.title) !== String(trip.title).trim());
   let activeTrip = trip;
-  if (delta.destination || delta.startDate || delta.endDate) {
+  if (delta.destination || delta.startDate || delta.endDate || titleNeedsClean) {
     const synced = await revisionStore.syncHeader({ tripId: trip.id, actorId, ...delta });
     if (!synced) return null;
     activeTrip = synced;

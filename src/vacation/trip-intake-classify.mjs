@@ -1,4 +1,5 @@
 import { splitWeekdaySuffix } from './intake-weekday-dates.mjs';
+import { isNegatedItemMention, isValidTripStateItemLabel } from './trip-state-action-input.mjs';
 import { normalizeTripThingName } from './trip-thing-name-shape.mjs';
 import { fetchOpenRouterJson } from './openrouter-call-ledger.mjs';
 import {
@@ -266,8 +267,9 @@ export function customerNamedActivity(text) {
   const source = String(text || '').replace(/\s+/g, ' ').trim();
   const match = source.match(/\badd\s+(?:an?\s+)?([^.,!?]{2,80}?)(?=\s+and\b|[,.!?]|$)/i);
   if (!match) return null;
+  if (isNegatedItemMention(source, match.index, match.index + match[0].length)) return null;
   const { title, whenLabel } = splitWeekdaySuffix(match[1].trim());
-  if (!title || /^(collaborator|person|someone|them|it|that|this)$/i.test(title)) return null;
+  if (!title || /^(collaborator|person|someone|them|it|that|this)$/i.test(title) || !isValidTripStateItemLabel(title)) return null;
   return {
     title,
     category: 'activity',

@@ -1,8 +1,8 @@
 import { assignDatesScheduling } from './intake-shared-trip.mjs';
 import { parseTimeToHHMM, minutesFromHHMM } from './chat-itinerary-edit-day.mjs';
-import { proactivePlanBlocks } from './trip-state-action-input.mjs';
+import { isNegatedItemMention, isValidTripStateItemLabel, proactivePlanBlocks } from './trip-state-action-input.mjs';
 import { digestTripState } from './trip-state-action-site.mjs';
-import { isTripThingName, normalizeTripThingName } from './trip-thing-name-shape.mjs';
+import { normalizeTripThingName } from './trip-thing-name-shape.mjs';
 
 const version = 1;
 const maxOperations = 32;
@@ -76,7 +76,15 @@ export function proactiveCriteria(state, history) {
   const facts = Object.values(state.disclosed);
   const preferences = facts.filter(({ kind }) => kind === 'preference');
   const wants = [...preferences.map(({ category, value }) => [category, value]),
-    ...history.flatMap(({ things }) => things.map(({ kind, name, title }) => [searchTypes[wantedTypes[kind]], name || title])),
+    ...history.flatMap(({ text, things }) => (Array.isArray(things) ? things : [])
+      .filter((wanted) => {
+        const label = String(wanted?.name || wanted?.title || '').trim();
+        if (!label || !isValidTripStateItemLabel(label)) return false;
+        const source = String(text || '');
+        const start = source.toLowerCase().indexOf(label.toLowerCase());
+        return start < 0 || !isNegatedItemMention(source, start, start + label.length);
+      })
+      .map(({ kind, name, title }) => [searchTypes[wantedTypes[kind]], name || title])),
   ].filter(([, value]) => value);
   for (const entry of quotedInterests(history)) {
     if (wants.some(([, value]) => String(value).toLowerCase() === entry[1].toLowerCase())) continue;
@@ -97,7 +105,7 @@ export function proactiveCriteria(state, history) {
     || history.some(({ text }) => pacePattern.test(text));
   const ageMatches = [
     ...Object.values(state.saved.travelers)
-      .filter(({ relation, age }) => relation === 'child' && /^\d{1,2}$/.test(age || ''))
+      .filter(({ relation, age }) => ['child', 'son', 'daughter'].includes(relation) && /^\d{1,2}$/.test(age || ''))
       .map(({ age }) => age),
     ...facts.filter(({ kind }) => kind === 'party').flatMap(({ value }) => agesInText(value)),
     ...history.flatMap(({ text }) => agesInText(text)),
@@ -125,7 +133,7 @@ function wantedItems(history, dates, spans) {
       const title = String(wanted?.name || wanted?.title || '').trim();
       const type = wantedTypes[wanted?.kind];
       const start = text.toLowerCase().indexOf(title.toLowerCase());
-      if (!type || start < 0 || !isTripThingName(title)) continue;
+      if (!type || start < 0 || !isValidTripStateItemLabel(title) || isNegatedItemMention(text, start, start + title.length)) continue;
       const code = digestTripState([turn, start, title]).slice(0, 32);
       const evidence = `place-${code}`;
       spans[evidence] = { kind: 'place', start, end: start + title.length, turn };
@@ -184,7 +192,7 @@ export function buildProactivePlan({ state, saved, history, criteria, key }) {
       && !wantedNames.has(normalizeTripThingName(item.title))
       && item.via !== 'search'
       && !Object.hasOwn(proactivePlanBlocks, item.title)
-      && isTripThingName(item.title))
+      && isValidTripStateItemLabel(item.title))
     .map(([, item]) => ({ title: item.title, type: item.type }));
   const allWanted = [...wanted, ...savedMustDos];
   const allWantedNames = new Set(allWanted.map(({ title }) => normalizeTripThingName(title)));

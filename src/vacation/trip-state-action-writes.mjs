@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { findPlaceAssignment, placeAssignmentsOnDay } from './chat-itinerary-edit-assignment.mjs';
 import { intId } from './intake-shared-trip.mjs';
 import { digestTripState, tripItemKinds } from './trip-state-action-site.mjs';
-import { actionFailure, hasExplicitAccessGrant, itemEvidence, proactivePlanBlocks, typedItemDetails, validatedTime, validTripStateId } from './trip-state-action-input.mjs';
-import { isTripThingName, normalizeTripThingName } from './trip-thing-name-shape.mjs';
+import { actionFailure, hasExplicitAccessGrant, isValidTripStateItemLabel, itemEvidence, proactivePlanBlocks, typedItemDetails, validatedTime, validTripStateId } from './trip-state-action-input.mjs';
+import { normalizeTripThingName } from './trip-thing-name-shape.mjs';
 
 const needs = (detail) => actionFailure('needs_info', detail);
 const conflict = (detail) => actionFailure('conflict', detail);
@@ -63,6 +63,7 @@ function newNamedItem(site, saved, context, args) {
     return denied('Use a placement operation for an existing item.');
   }
   const planBlock = planKey && Object.hasOwn(proactivePlanBlocks, args.label) && proactivePlanBlocks[args.label] === args.type;
+  if (!planBlock && !isValidTripStateItemLabel(args.label)) return denied('A valid customer place or approved plan block is required.');
   const basis = planBlock ? 'plan_block' : itemEvidence(context, args);
   if (!basis) return denied('A customer place or approved plan block is required.');
   const details = typedItemDetails(args.type, args.details, context);
@@ -90,7 +91,7 @@ function visitOnDay(site, saved, context, args, requireExisting = false) {
   const { item, day, before, move, occurrence } = args;
   const entity = Object.hasOwn(saved.items, item) && saved.items[item];
   if (!entity || !Object.hasOwn(saved.days, day)) return needs('Identify an existing item and a day on this trip.');
-  if (!isTripThingName(entity.title)) return denied('The existing item needs a valid name.');
+  if (!Object.hasOwn(proactivePlanBlocks, entity.title) && !isValidTripStateItemLabel(entity.title)) return denied('The existing item needs a valid name.');
   const assignments = Object.fromEntries(Object.entries(saved.days).map(([key, value]) => [key, value.assigned]));
   const onDay = placeAssignmentsOnDay({ assignments }, item, day);
   const role = args.role ?? (requireExisting && (move ? onDay.find((entry) => entry.id === move)?.role
@@ -141,7 +142,7 @@ function saveStay(site, saved, context, args) {
   const { hotel, check_in, check_out } = args;
   if (!Object.hasOwn(saved.items, hotel) || !Object.hasOwn(saved.days, check_in) || !Object.hasOwn(saved.days, check_out)) return needs('Identify the hotel and both stay days on this trip.');
   if (saved.items[hotel].type !== 'hotel') return conflict('The existing item is not a hotel.');
-  if (!isTripThingName(saved.items[hotel].title)) return denied('The existing hotel needs a valid name.');
+  if (!isValidTripStateItemLabel(saved.items[hotel].title)) return denied('The existing hotel needs a valid name.');
   if (saved.days[check_in].date > saved.days[check_out].date) return conflict('Check-out falls before check-in.');
   const row = storedThing(site, hotel);
   const info = row.metadata?.tripState;
@@ -189,7 +190,7 @@ function promoteSearch(site, saved, context, args) {
   if (replacement && (!Object.hasOwn(saved.items, replacement) || saved.items[replacement].type !== 'hotel')) return conflict('The replacement target is not an existing hotel.');
   if (!scoped && (system || !selection)) return conflict('The selected candidate is outside the current search scope.');
   const existing = Object.entries(saved.items).find(([, item]) => item.candidate_id === candidate)?.[0];
-  if (existing && !isTripThingName(saved.items[existing].title)) return denied('The existing item needs a valid name.');
+  if (existing && !isValidTripStateItemLabel(saved.items[existing].title)) return denied('The existing item needs a valid name.');
   let item = existing;
   let created = false;
   if (replacement && item && replacement !== item) return conflict('The selected candidate is already saved as another item.');
@@ -200,7 +201,7 @@ function promoteSearch(site, saved, context, args) {
       return conflict('The selected candidate is outside the current search scope.');
     }
     const { result_id: providerId, type, title } = selection;
-    if (!isTripThingName(title)) return denied('The selected search result needs a valid place name.');
+    if (!isValidTripStateItemLabel(title)) return denied('The selected search result needs a valid place name.');
     const provider = site.things.find((row) => row.metadata?.tripState?.provider === providerId);
     if (provider) item = String(intId(provider.id));
     const { sameType, wrongType } = matchingItems(saved, { type, label: title }, {});
@@ -229,15 +230,58 @@ function promoteSearch(site, saved, context, args) {
   return created ? changed([item], item) : unchanged([item], item);
 }
 
+function personNameTokens(value) {
+  return String(value || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}]+/gu) || [];
+}
+
+function matchingHeldInviteName(left, right) {
+  const a = personNameTokens(left);
+  const b = personNameTokens(right);
+  if (!a.length || !b.length) return false;
+  if (a.join(' ') === b.join(' ')) return true;
+  return (a.length === 1 || b.length === 1) && a[0] === b[0];
+}
+
+function preferFullPersonName(existingName, incomingName) {
+  const a = String(existingName || '').trim();
+  const b = String(incomingName || '').trim();
+  if (!a) return b;
+  if (!b) return a;
+  const aTokens = personNameTokens(a);
+  const bTokens = personNameTokens(b);
+  if (bTokens.length !== aTokens.length) return bTokens.length > aTokens.length ? b : a;
+  return b.length > a.length ? b : a;
+}
+
+function heldInviteId(tripId, name) {
+  return `hold-${digestTripState([tripId, normalizeTripThingName(name)]).slice(0, 40)}`;
+}
+
+export function upsertHeldInvite(invites, { tripId, name, access, turn }) {
+  const map = invites && typeof invites === 'object' ? invites : {};
+  const trimmed = String(name || '').trim();
+  const existingEntry = Object.entries(map).find(([, entry]) => entry?.status === 'held' && matchingHeldInviteName(entry.name, trimmed));
+  const id = existingEntry ? existingEntry[0] : heldInviteId(tripId, trimmed);
+  const current = map[id];
+  if (current?.turn > turn) return { status: 'conflict', id };
+  const mergedName = preferFullPersonName(current?.name, trimmed);
+  if (current?.status === 'held' && current.access === access && current.name === mergedName) {
+    return { status: 'no_change', id, record: current };
+  }
+  const record = { name: mergedName, access, status: 'held', via: 'chat_action', turn };
+  map[id] = record;
+  return { status: 'applied', id, record };
+}
+
 function holdInvite(site, saved, context, args) {
   const { name, access } = args;
   if (typeof name !== 'string' || name.length > 280 || !['view', 'edit', 'collaborator'].includes(access)) return needs('Supply a name and access level.');
   if (!hasExplicitAccessGrant(context, name, access)) return denied('An explicit access request from the owner is required.');
-  const id = `hold-${digestTripState([context.tripId, normalizeTripThingName(name)]).slice(0, 40)}`;
-  if (site.invites[id]?.turn > context.turn) return conflict('A later turn already updated this held invite.');
-  if (site.invites[id]?.access === access) return unchanged([id]);
-  site.invites[id] = { name: name.trim(), access, status: 'held', via: 'chat_action', turn: context.turn };
-  return changed([id]);
+  site.invites = site.invites && typeof site.invites === 'object' ? site.invites : {};
+  const outcome = upsertHeldInvite(site.invites, { tripId: context.tripId, name, access, turn: context.turn });
+  if (outcome.status === 'conflict') return conflict('A later turn already updated this held invite.');
+  if (outcome.status === 'no_change') return unchanged([outcome.id]);
+  return changed([outcome.id]);
 }
 
 export const siteActionWriters = {

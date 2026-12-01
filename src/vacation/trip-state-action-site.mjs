@@ -6,6 +6,19 @@ import { normalizeThingType } from './timeline-icons.mjs';
 
 export const tripItemKinds = new Set(['hotel', 'park', 'activity', 'meal', 'restaurant', 'bar', 'event', 'flight_option', 'ground_ride', 'other']);
 
+export function sanitizeCustomerTripTitle(rawTitle) {
+  const value = String(rawTitle || '').trim();
+  if (!value) return null;
+  const cleaned = value
+    .replace(/\bharness(?::[a-z0-9._-]+)*/gi, ' ')
+    .replace(/\(\s*\)|\[\s*\]/g, ' ')
+    .replace(/^[\s\-–—:|,/]+|[\s\-–—:|,/]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 280);
+  return cleaned || null;
+}
+
 export function digestTripState(value) {
   const hash = createHash('sha256');
   function encode(entry) {
@@ -124,7 +137,7 @@ export function readTripStateSite(site, previous, turn) {
     site_revision: digestTripState({ header: payload.trip, days: payload.days, things, invites }),
     read: 'current',
     trip: {
-      title: payload.trip.title.slice(0, 280) || null, destination: payload.trip.description.slice(0, 280) || null,
+      title: sanitizeCustomerTripTitle(payload.trip.title), destination: payload.trip.description.slice(0, 280) || null,
       start: payload.trip.start_date, end: payload.trip.end_date, via: previous?.trip?.via || stamp.via,
       turn: previous?.trip?.turn || turn,
     },
