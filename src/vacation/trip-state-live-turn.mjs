@@ -87,6 +87,12 @@ function parseToolArgs(raw) {
   }
 }
 
+function parseFullTripState(revisionOrState) {
+  return revisionOrState && typeof revisionOrState === 'object' && typeof revisionOrState.state_json === 'string'
+    ? JSON.parse(revisionOrState.state_json)
+    : revisionOrState;
+}
+
 function normalizeReadyState(currentState, previousSaved) {
   const proposedBy = (entry) => (entry.proposed_by === 'customer' || entry.proposed_by === 'system'
     ? entry.proposed_by
@@ -111,15 +117,15 @@ function normalizeReadyState(currentState, previousSaved) {
 
 async function runToolCalls({
   toolCalls,
-  tripStateContext,
+  fullState,
   tripStateActions,
   tripStateActionContext,
   tripStateStore,
   customerTurn,
 }) {
-  const enabledNames = new Set(enabledTripStateTools(tripStateContext.state.capabilities).map((tool) => tool.function.name));
-  let currentState = tripStateContext.state;
-  const previousSaved = tripStateContext.state.saved;
+  const enabledNames = new Set(enabledTripStateTools(fullState.capabilities).map((tool) => tool.function.name));
+  let currentState = fullState;
+  const previousSaved = fullState.saved;
   const baseKey = String(tripStateActionContext.operationKey || 'op');
   let index = 0;
   let ranSearch = false;
@@ -199,6 +205,7 @@ export async function produceTripStateLiveReply({
   }
   jev.jevBeforeModel = true;
 
+  const fullState = parseFullTripState(tripStateRevision);
   let tripStateContext = pinTripStateContext(tripStateRevision, { customerTurn });
   const genStarted = Date.now();
   const baseCall = {
@@ -209,7 +216,7 @@ export async function produceTripStateLiveReply({
   if (model?.called && Array.isArray(model.toolCalls) && model.toolCalls.length > 0) {
     if (tripStateActions && tripStateActionContext) {
       tripStateContext = await runToolCalls({
-        toolCalls: model.toolCalls, tripStateContext, tripStateActions,
+        toolCalls: model.toolCalls, fullState, tripStateActions,
         tripStateActionContext, tripStateStore, customerTurn,
       });
     }

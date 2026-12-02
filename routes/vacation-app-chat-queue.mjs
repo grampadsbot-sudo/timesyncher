@@ -193,7 +193,7 @@ export async function queueVacationAppTurn(db, session, trip, body, hooks, intak
   const turnRows = [{ id: persistedCustomerTurnId }];
   const jobRows = [{ id: persistedJobId }];
   let placeResults = [], enforceInTurnSearch = false, activeWebResearchTurn = webResearchTurn, placeSearchReplyFacts = null;
-  if (tripId) {
+  if (tripId && !useTripState) {
     const searchStarted = Date.now();
     const inTurnSearch = await runVacationAppInTurnSearch({
       db,
