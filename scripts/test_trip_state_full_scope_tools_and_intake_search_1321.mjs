@@ -176,7 +176,6 @@ try {
   assert.ok((pinnedBefore1.state.scope.omitted?.disclosed || 0) > 0);
   assert.equal(pinnedBefore1.state.saved.items[omittedRemoveId], undefined, 'target item should be omitted from focus slice');
 
-  // 1. produceTripStateLiveReply executes against full state without tripping scope.mode !== 'full'.
   const rules = await loadVacationAppReplyRules(OFFLINE_ENV);
   let directChatCalls = 0;
   let directWriterState = null;
@@ -211,7 +210,6 @@ try {
   assert.equal(directResult.tripStateContext.revision, directWriterState.revision);
   assert.equal((await db`select id from trip_things where id = ${omittedRemoveUuid}`).length, 0);
 
-  // 2. queueVacationAppTurn multi-tool chained execution under a focus-bounded revision.
   const hooks = {
     tripStatePool: pool, tripStateStore: revStore, tripStateActions: actions,
     recordCustomerThingNotes: async (queryDb, id) => queryDb`select id, title, category from trip_things where trip_id = ${id}`,
@@ -267,8 +265,6 @@ try {
   assert.equal(chainedWriterState.saved.items[secondRemoveId], undefined);
   assert.equal((await db`select id from trip_things where id = ${secondRemoveUuid}`).length, 0);
 
-  // 3. First-intake / place-search turn with useTripState === true skips legacy runVacationAppInTurnSearch
-  //    while still running prepareProactiveTripState and producing a valid reply.
   const intakeTripId = 'c34d0645-8dea-4cbe-97de-fce01f5a1321';
   const intakeTrip = {
     id: intakeTripId, customer_id: ownerId, title: 'Harbor City Escape', destination: 'Harbor City, CA',
@@ -349,7 +345,6 @@ try {
   assert.equal(validateState(readyRevState), true, ajv.errorsText(validateState.errors));
   assert.ok(readyRevState.research?.build);
 
-  // Verify webResearchTurn: true with useTripState === true also skips legacy runVacationAppInTurnSearch.
   const webTurnText = 'Are there evening harbor cruises in July?';
   const webQueued = await withMockFetch(async (url, init = {}) => {
     const parsed = new URL(String(url));
