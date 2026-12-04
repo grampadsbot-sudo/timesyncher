@@ -235,7 +235,58 @@ window.tsVacationAppProgress = {
   },
 };
 
+const SPLITTER_STORAGE_KEY = 'tsWorkspaceSplitPct';
+const splitterChromeState = {
+  sitePct: null,
+  unbindOverlay: null,
+};
+
+function clampSplitterPct(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  return Math.min(100, Math.max(0, num));
+}
+
+function readStoredSplitterPct() {
+  try {
+    return clampSplitterPct(window.localStorage?.getItem(SPLITTER_STORAGE_KEY));
+  } catch (error) {
+    void error;
+    return null;
+  }
+}
+
+function writeStoredSplitterPct(pct) {
+  const clamped = clampSplitterPct(pct);
+  if (clamped === null) return null;
+  splitterChromeState.sitePct = clamped;
+  try {
+    window.localStorage?.setItem(SPLITTER_STORAGE_KEY, String(clamped));
+  } catch (error) {
+    void error;
+  }
+  return clamped;
+}
+
+function getSavedSplitterPct() {
+  if (splitterChromeState.sitePct !== null) return splitterChromeState.sitePct;
+  const stored = readStoredSplitterPct();
+  if (stored !== null) splitterChromeState.sitePct = stored;
+  return stored;
+}
+
+function applySplitterPct(workspace, pct) {
+  const clamped = clampSplitterPct(pct);
+  if (!workspace || clamped === null) return null;
+  workspace.style.setProperty('--site-height', `${clamped}fr`);
+  workspace.style.setProperty('--chat-height', `${100 - clamped}fr`);
+  return clamped;
+}
+
 window.tsVacationAppChrome = {
+  SPLITTER_STORAGE_KEY,
   bindVoice(getState) {
     const showStatus = window.tsVacationAppRequest.showComposerStatus;
     const voiceButton = document.getElementById('voiceButton');
@@ -493,13 +544,21 @@ window.tsVacationAppChrome = {
       else button.textContent = label;
     });
   },
+  restoreSplitter(workspace = document.getElementById('workspace')) {
+    return applySplitterPct(workspace, getSavedSplitterPct());
+  },
   bindSplitter() {
     const workspace = document.getElementById('workspace');
     const splitter = document.getElementById('splitter');
     const splitterRow = document.getElementById('splitterRow');
     const app = document.querySelector('.app');
-    const siteFrame = document.querySelector('.site-pane iframe');
     if (!workspace || !splitter) return;
+    if (splitterChromeState.unbindOverlay) {
+      splitterChromeState.unbindOverlay();
+      splitterChromeState.unbindOverlay = null;
+    }
+    if (app) app.classList.remove('splitter-dragging');
+    applySplitterPct(workspace, getSavedSplitterPct());
     const dragRow = splitterRow || splitter;
     const splitterLayoutPx = () => {
       const track = document.getElementById('splitterTrack');
@@ -516,6 +575,7 @@ window.tsVacationAppChrome = {
     let activePointerId = null;
     let touchId = null;
     let shield = document.getElementById('splitterDragShield');
+    if (shield) shield.style.display = 'none';
     const ensureShield = () => {
       if (shield) return shield;
       shield = document.createElement('div');
@@ -526,19 +586,20 @@ window.tsVacationAppChrome = {
       document.body.appendChild(shield);
       return shield;
     };
+    const currentSiteFrame = () => workspace.querySelector('.site-pane iframe');
     const resize = (clientY) => {
       const rect = workspace.getBoundingClientRect();
       const usable = Math.max(1, rect.height - splitterLayoutPx());
       const sitePx = Math.min(usable, Math.max(0, clientY - rect.top));
       const sitePct = (sitePx / usable) * 100;
-      const clamped = Math.min(100, Math.max(0, sitePct));
-      workspace.style.setProperty('--site-height', `${clamped}fr`);
-      workspace.style.setProperty('--chat-height', `${100 - clamped}fr`);
+      const clamped = writeStoredSplitterPct(sitePct);
+      applySplitterPct(workspace, clamped);
     };
     const beginDrag = (clientY, pointerId) => {
       dragging = true;
       activePointerId = pointerId ?? null;
       if (app) app.classList.add('splitter-dragging');
+      const siteFrame = currentSiteFrame();
       if (siteFrame) siteFrame.style.pointerEvents = 'none';
       ensureShield().style.display = 'block';
       resize(clientY);
@@ -549,6 +610,7 @@ window.tsVacationAppChrome = {
       activePointerId = null;
       touchId = null;
       if (app) app.classList.remove('splitter-dragging');
+      const siteFrame = currentSiteFrame();
       if (siteFrame) siteFrame.style.pointerEvents = '';
       if (shield) shield.style.display = 'none';
     };
@@ -559,7 +621,7 @@ window.tsVacationAppChrome = {
     const onPointerDown = (event) => {
       event.preventDefault();
       if (splitter.setPointerCapture) {
-        try { splitter.setPointerCapture(event.pointerId); } catch {}
+        try { splitter.setPointerCapture(event.pointerId); } catch (error) { void error; }
       }
       beginDrag(event.clientY, event.pointerId);
     };
@@ -612,6 +674,14 @@ window.tsVacationAppChrome = {
     overlay.addEventListener('touchmove', onTouchMove, passiveTouch);
     overlay.addEventListener('touchend', onTouchEnd, passiveTouch);
     overlay.addEventListener('touchcancel', onTouchEnd, passiveTouch);
+    splitterChromeState.unbindOverlay = () => {
+      overlay.removeEventListener('pointermove', onPointerMove);
+      overlay.removeEventListener('pointerup', endDrag);
+      overlay.removeEventListener('pointercancel', endDrag);
+      overlay.removeEventListener('touchmove', onTouchMove, passiveTouch);
+      overlay.removeEventListener('touchend', onTouchEnd, passiveTouch);
+      overlay.removeEventListener('touchcancel', onTouchEnd, passiveTouch);
+    };
   },
   bindSitePaneLoadWatch() {
     const pane = document.querySelector('.site-pane');
