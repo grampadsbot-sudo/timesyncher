@@ -5,7 +5,7 @@ window.startVkAdminReview = (() => {
   const check = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m20 6-11 11-5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const brandLockup = '<div class="brand vk-app-brand" data-vk-wordmark="1"><img class="mark" src="/brand/vk-book-logo.svg" alt="Vacay Keepsake" width="28" height="30" /><span class="vk-print-wordmark">vacay <i>keepsake</i></span></div>';
   const views = [
-    ['dialog', 'Dialog'], ['turns', 'Turns'], ['travel-summary', 'Vacation Summary'], ['feedback', 'Feedback & QA'],
+    ['dialog', 'Dialog'], ['conversation', 'Conversation'], ['turns', 'Turns'], ['travel-summary', 'Vacation Summary'], ['feedback', 'Feedback & QA'],
     ['trip', 'Vacation site'], ['keepsake', 'Keepsake'],
     ['onboarding', 'Onboarding'], ['captures', 'Chat screenshots'], ['vacations', 'All vacations'],
   ];
@@ -16,6 +16,7 @@ window.startVkAdminReview = (() => {
     selection: null, view: 'all', feedbackRollup: null, feedbackRollupFailed: false, attachments: [],
     voiceMode: false, voiceArmed: false, sending: false, opening: false,
     travelSummaries: new Map(), travelSummaryTurn: null, travelSummaryPanel: 'both',
+    conversationTurn: null, conversationPanel: 'both',
     showTestCustomers: false, hiddenTestCount: 0, loadingCustomers: false };
   let notesRequest = 0;
   let root;
@@ -347,24 +348,190 @@ window.startVkAdminReview = (() => {
     return snapshots.find((item) => Number(item?.turn) === Number(turnSnapshot.turnNumber)) || null;
   }
 
+  function normalizeKvEntries(value) {
+    if (Array.isArray(value)) return value.map((item) => [null, String(item ?? '').trim()]).filter(([, v]) => v);
+    if (value && typeof value === 'object') {
+      return Object.entries(value)
+        .map(([k, v]) => [String(k).trim(), String(v ?? '').trim()])
+        .filter(([k, v]) => k && v);
+    }
+    return [];
+  }
+
+  function renderGoalsList(goals, attrPrefix) {
+    const list = Array.isArray(goals) ? goals : [];
+    if (!list.length) return `<p class="admin-empty" data-${attrPrefix}-goals-empty="1">No goals recorded.</p>`;
+    return `<ul class="admin-travel-list" data-${attrPrefix}-goals="1">${list.map((goal) => {
+      const id = String(goal?.id || '');
+      const status = String(goal?.status || 'pending');
+      const label = String(goal?.label || goal?.goal || id || 'Goal');
+      const doneWhen = String(goal?.doneWhen || goal?.done_when || goal?.evidence || '');
+      const bucket = String(goal?.bucket || '');
+      return `<li class="admin-travel-row admin-cm-goal admin-conv-goal" data-${attrPrefix}-goal="${safe(id)}" data-${attrPrefix}-goal-status="${safe(status)}"${doneWhen ? ` title="${safe(doneWhen)}"` : ''}><span class="admin-travel-pill admin-cm-goal-status" data-${attrPrefix}-goal-status-label>${safe(status)}</span><span class="admin-travel-row-primary"><strong data-${attrPrefix}-goal-label>${safe(label)}</strong>${bucket ? ` <span class="admin-travel-pill admin-conv-bucket">${safe(bucket)}</span>` : ''}${doneWhen ? `<span class="admin-conv-done-when" data-${attrPrefix}-goal-done-when>${safe(doneWhen)}</span>` : ''}</span></li>`;
+    }).join('')}</ul>`;
+  }
+
+  function renderThreadsList(threads, attrPrefix) {
+    const list = Array.isArray(threads) ? threads : [];
+    if (!list.length) return `<p class="admin-empty" data-${attrPrefix}-threads-empty="1">No open threads.</p>`;
+    return `<ul class="admin-travel-list" data-${attrPrefix}-threads="1">${list.map((thread) => {
+      const status = String(thread?.status || 'open');
+      const label = String(thread?.label || thread?.id || '');
+      const goalId = String(thread?.goalId || '');
+      return `<li class="admin-travel-row admin-conv-thread" data-${attrPrefix}-thread="${safe(thread?.id || '')}" data-thread-status="${safe(status)}"><span class="admin-travel-pill admin-conv-thread-status">${safe(status)}</span><span class="admin-travel-row-primary">${safe(label)}${goalId ? ` <span class="admin-travel-pill">${safe(goalId)}</span>` : ''}</span></li>`;
+    }).join('')}</ul>`;
+  }
+
+  function appConversationCard(app, turnNumber) {
+    if (!app || typeof app !== 'object') {
+      return `<article class="admin-travel-revision admin-conv-card" data-manager-side="app" aria-label="App Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2>App Conversation Manager</h2><div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-app-turn>${safe(turnNumber)}</span></span></div></div></header><p class="admin-empty" role="status" data-app-manager-empty="1">No App Conversation Manager snapshot was stored for this turn.</p></article>`;
+    }
+    const stage = String(app.stage || 'planning');
+    const progress = Number.isInteger(app.coveredCount) && Number.isInteger(app.totalCount)
+      ? `${app.coveredCount}/${app.totalCount} goals`
+      : '';
+    const servedGoal = app.activeLabel || app.activeGoalId || '';
+    const goalConfig = app.goalConfig && typeof app.goalConfig === 'object' ? app.goalConfig : null;
+    const overlayBadge = goalConfig?.vertical ? `<span class="admin-travel-pill" data-app-overlay="${safe(goalConfig.vertical)}">overlay: ${safe(goalConfig.vertical)}</span>` : '';
+    const meta = `<div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-app-turn>${safe(app.turn ?? turnNumber)}</span></span><span class="admin-travel-pill admin-conv-stage" data-app-stage="${safe(stage)}">${safe(stage)}</span>${progress ? `<span class="admin-travel-pill" data-app-progress>${safe(progress)}</span>` : ''}${overlayBadge}</div>`;
+    const activeMarkup = servedGoal
+      ? `<dl class="admin-travel-facts" data-app-active-goal="${safe(app.activeGoalId || '')}"><div><dt>Turn served</dt><dd><strong data-app-active-label>${safe(servedGoal)}</strong>${app.activeGoalId && app.activeLabel && app.activeLabel !== app.activeGoalId ? ` <code>${safe(app.activeGoalId)}</code>` : ''}${app.activeField ? ` · <span class="admin-travel-pill">${safe(app.activeField)}</span>` : ''}</dd></div></dl>`
+      : '';
+    const summaryMarkup = app.runningSummary
+      ? `<section class="admin-travel-section" aria-label="Running summary"><h2>Running summary</h2><p class="admin-conv-text" data-app-summary>${safe(app.runningSummary)}</p>${app.lastDecision ? `<p class="admin-conv-note" data-app-decision>${safe(app.lastDecision)}</p>` : ''}</section>`
+      : (app.lastDecision ? `<section class="admin-travel-section" aria-label="Last decision"><h2>Last decision</h2><p class="admin-conv-note" data-app-decision>${safe(app.lastDecision)}</p></section>` : '');
+    return `<article class="admin-travel-revision admin-conv-card" data-manager-side="app" aria-label="App Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2>App Conversation Manager</h2>${meta}</div></header>${activeMarkup}${summaryMarkup}<section class="admin-travel-section" aria-label="App goals" data-app-section="goals"><h2>Goals</h2>${renderGoalsList(app.goals, 'app-manager')}</section><section class="admin-travel-section" aria-label="App open threads" data-app-section="threads"><h2>Open threads</h2>${renderThreadsList(app.openThreads, 'app-manager')}</section></article>`;
+  }
+
+  function customerConversationCard(customer, turnNumber) {
+    if (!customer || typeof customer !== 'object') {
+      return `<article class="admin-travel-revision admin-conv-card admin-customer-manager" data-manager-side="customer" aria-label="Customer Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2>Customer Conversation Manager</h2><div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(turnNumber)}</span></span></div></div></header><p class="admin-empty" role="status" data-customer-manager-empty="1">No Customer Conversation Manager snapshot was stored for this turn.</p></article>`;
+    }
+    const mode = String(customer.mode || 'planning');
+    const sent = customer.sentiment && typeof customer.sentiment === 'object'
+      ? customer.sentiment
+      : (typeof customer.sentiment === 'string' ? { label: customer.sentiment } : null);
+    const mood = String(sent?.label || sent?.current || '');
+    const rawScore = sent?.score ?? sent?.frustration_score;
+    const score = Number(rawScore);
+    const hasScore = rawScore != null && Number.isFinite(score);
+    const activeGoalId = String(customer.activeGoalId || customer.active_focus?.id || '');
+    const activeLabel = String(customer.activeLabel || customer.active_focus?.label || activeGoalId || '');
+    const meta = `<div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(customer.turn ?? turnNumber)}</span></span><span class="admin-travel-pill admin-cm-mode" data-cm-mode="${safe(mode)}">${safe(mode)}</span>${mood ? `<span class="admin-travel-pill admin-cm-sentiment" data-cm-sentiment="${safe(mood)}">${safe(mood)}${hasScore ? ` ${safe(score)}/10` : ''}</span>` : ''}</div>`;
+    const activeMarkup = activeLabel
+      ? `<dl class="admin-travel-facts" data-customer-active-goal="${safe(activeGoalId)}"><div><dt>Turn served</dt><dd><strong data-customer-active-label>${safe(activeLabel)}</strong>${activeGoalId && activeLabel !== activeGoalId ? ` <code>${safe(activeGoalId)}</code>` : ''}${customer.active_focus?.reason ? ` — ${safe(customer.active_focus.reason)}` : ''}</dd></div></dl>`
+      : '';
+    const disclosedRows = [
+      ...normalizeKvEntries(customer.disclosedFacts),
+      ...normalizeKvEntries(customer.disclosed_facts),
+    ];
+    const disclosedMarkup = disclosedRows.length
+      ? `<ul class="admin-travel-list" data-customer-disclosed="1">${disclosedRows.map(([k, v]) => `<li class="admin-travel-row"><span class="admin-travel-row-primary">${k ? `<strong>${safe(k)}:</strong> ` : ''}${safe(v)}</span></li>`).join('')}</ul>`
+      : '<p class="admin-empty" data-customer-disclosed-empty="1">None disclosed yet.</p>';
+    const gripeItems = [
+      ...(Array.isArray(customer.gripes) ? customer.gripes.map((g) => (typeof g === 'string' ? g : g?.topic || g?.label || '')) : []),
+      ...(Array.isArray(customer.pushback) ? customer.pushback.map((g) => (typeof g === 'string' ? g : g?.topic || g?.label || '')) : []),
+      ...(Array.isArray(customer.open_complaints) ? customer.open_complaints.map((c) => `${c.topic} (${c.attempts ?? 0}/${c.max_retries ?? 0})`) : []),
+      ...(Array.isArray(customer.unresolved_gripes) ? customer.unresolved_gripes.map((c) => `${c.topic} (capped ${c.attempts ?? 0}/${c.max_retries ?? 0})`) : []),
+    ].filter(Boolean);
+    const uniqueGripes = [...new Set(gripeItems)];
+    const gripesMarkup = uniqueGripes.length
+      ? `<ul class="admin-travel-list" data-customer-gripes="1">${uniqueGripes.map((item) => `<li class="admin-travel-row"><span class="admin-travel-pill admin-cm-warn">gripe</span><span class="admin-travel-row-primary">${safe(item)}</span></li>`).join('')}</ul>`
+      : '<p class="admin-empty" data-customer-gripes-empty="1">No open gripes.</p>';
+    const sentimentFacts = [
+      mood ? `<div><dt>Mood</dt><dd data-customer-sentiment-label>${safe(mood)}</dd></div>` : '',
+      hasScore ? `<div><dt>Score</dt><dd data-customer-sentiment-score>${safe(score)} / 10</dd></div>` : '',
+      sent?.trend ? `<div><dt>Trend</dt><dd>${safe(sent.trend)}</dd></div>` : '',
+      sent?.note ? `<div><dt>Note</dt><dd>${safe(sent.note)}</dd></div>` : '',
+    ].filter(Boolean).join('');
+    const summaryMarkup = customer.runningSummary || customer.lastDecision
+      ? `<section class="admin-travel-section" aria-label="Traveler summary"><h2>Summary</h2>${customer.runningSummary ? `<p class="admin-conv-text" data-customer-summary>${safe(customer.runningSummary)}</p>` : ''}${customer.lastDecision ? `<p class="admin-conv-note" data-customer-decision>${safe(customer.lastDecision)}</p>` : ''}</section>`
+      : '';
+    return `<article class="admin-travel-revision admin-conv-card admin-customer-manager" data-manager-side="customer" aria-label="Customer Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2>Customer Conversation Manager</h2>${meta}</div></header>${activeMarkup}${summaryMarkup}<section class="admin-travel-section" aria-label="Customer goals" data-customer-section="goals"><h2>Goals</h2>${renderGoalsList(customer.goals, 'customer-manager')}</section><section class="admin-travel-section" aria-label="Customer open threads" data-customer-section="threads"><h2>Open threads</h2>${renderThreadsList(customer.openThreads, 'customer-manager')}</section><section class="admin-travel-section" aria-label="Disclosed facts" data-customer-section="disclosed"><h2>Disclosed facts</h2>${disclosedMarkup}</section><section class="admin-travel-section" aria-label="Gripes" data-customer-section="gripes"><h2>Gripes &amp; pushback</h2>${gripesMarkup}</section><section class="admin-travel-section" aria-label="Sentiment" data-customer-section="sentiment"><h2>Sentiment</h2>${sentimentFacts ? `<dl class="admin-travel-facts" data-customer-sentiment="1">${sentimentFacts}</dl>` : '<p class="admin-empty">No sentiment recorded.</p>'}</section></article>`;
+  }
+
+  function conversationManagersBody(turnEntry, fallbackApp, fallbackCustomer, panel) {
+    const turnNumber = turnEntry?.turn ?? fallbackApp?.turn ?? fallbackCustomer?.turn ?? 1;
+    const appState = turnEntry ? turnEntry.appManager : fallbackApp;
+    const customerState = turnEntry ? turnEntry.customerManager : fallbackCustomer;
+    const servedGoal = turnEntry?.activeGoalId || customerState?.activeGoalId || appState?.activeGoalId || '';
+    const preview = turnEntry?.message
+      ? `<p class="admin-conv-preview" data-conversation-turn-preview="1"><strong>Turn ${safe(turnNumber)}:</strong> ${safe(turnEntry.message)}${servedGoal ? ` <span class="admin-travel-pill" data-conversation-served-goal="${safe(servedGoal)}">Goal: ${safe(servedGoal)}</span>` : ''}</p>`
+      : (servedGoal ? `<p class="admin-conv-preview" data-conversation-turn-preview="1"><span class="admin-travel-pill" data-conversation-served-goal="${safe(servedGoal)}">Goal: ${safe(servedGoal)}</span></p>` : '');
+    return `${preview}<div class="admin-conversation-toggle" role="group" aria-label="Conversation manager panels" data-conversation-panel-toggle="1"><button type="button" data-conversation-panel="both" aria-pressed="${panel === 'both'}">Both</button><button type="button" data-conversation-panel="app" aria-pressed="${panel === 'app'}">App</button><button type="button" data-conversation-panel="customer" aria-pressed="${panel === 'customer'}">Customer</button></div><div class="admin-conversation-grid" data-conversation-grid="1" data-conversation-panel-mode="${safe(panel)}"><div class="admin-conversation-col admin-conversation-col-app" data-conversation-col="app">${appConversationCard(appState, turnNumber)}</div><div class="admin-conversation-col admin-conversation-col-customer" data-conversation-col="customer">${customerConversationCard(customerState, turnNumber)}</div></div>`;
+  }
+
+  function conversationManagersView(vac) {
+    const result = state.travelSummaries.get(vac.tripId);
+    if (!result) return '<section class="admin-conversation" data-admin-view="conversation" aria-label="Conversation"><p class="admin-empty" role="status">Loading Conversation…</p></section>';
+    if (result.failed) return '<section class="admin-conversation" data-admin-view="conversation" aria-label="Conversation"><p class="admin-empty" role="status">Conversation could not be loaded.</p></section>';
+    const cm = result.conversationManagers || { app: null, customer: null, turns: [] };
+    const turns = Array.isArray(cm.turns) ? cm.turns : [];
+    if (!turns.length && !cm.app && !cm.customer) {
+      return '<section class="admin-conversation" data-admin-view="conversation" aria-label="Conversation"><p class="admin-empty" role="status" data-conversation-empty="1">No Conversation Manager snapshots are stored for this vacation yet.</p></section>';
+    }
+    const chosen = turns.findIndex((row) => row.turn === state.conversationTurn);
+    const index = turns.length ? (chosen < 0 ? turns.length - 1 : chosen) : -1;
+    const active = index >= 0 ? turns[index] : null;
+    const panel = state.conversationPanel || 'both';
+    const scrubber = turns.length
+      ? `<div class="admin-travel-scrubber" data-conversation-scrubber="1">
+          <label for="adminConversationTurn">Turn</label>
+          <button type="button" data-conversation-step="-1" aria-label="Previous turn"${index === 0 ? ' disabled' : ''}>${chevron}</button>
+          <input id="adminConversationTurn" type="range" min="1" max="${turns.length}" value="${index + 1}" aria-valuetext="${active.turn} of ${turns.length}"${turns.length === 1 ? ' disabled' : ''}>
+          <button type="button" data-conversation-step="1" aria-label="Next turn"${index === turns.length - 1 ? ' disabled' : ''}>${chevron}</button>
+          <output for="adminConversationTurn">${active.turn} / ${turns.length}</output>
+        </div>`
+      : '';
+    return `<section class="admin-conversation" data-admin-view="conversation" data-conversation-managers="1" aria-label="Conversation">${scrubber}<div data-conversation-snapshot="${safe(active?.turn ?? '')}">${conversationManagersBody(active, cm.app, cm.customer, panel)}</div></section>`;
+  }
+
+  function selectConversationTurn(control, position) {
+    const result = state.travelSummaries.get(viewTrip());
+    const cm = result?.conversationManagers || { app: null, customer: null, turns: [] };
+    const turns = Array.isArray(cm.turns) ? cm.turns : [];
+    const active = turns[position - 1];
+    if (!active) return;
+    state.conversationTurn = active.turn;
+    control.value = position;
+    control.setAttribute('aria-valuetext', `${active.turn} of ${turns.length}`);
+    const view = control.closest('.admin-conversation');
+    view.querySelector('[data-conversation-step="-1"]').disabled = position === 1;
+    view.querySelector('[data-conversation-step="1"]').disabled = position === turns.length;
+    view.querySelector('output').textContent = `${active.turn} / ${turns.length}`;
+    const content = view.querySelector('[data-conversation-snapshot]');
+    content.dataset.conversationSnapshot = String(active.turn);
+    content.innerHTML = conversationManagersBody(active, cm.app, cm.customer, state.conversationPanel || 'both');
+  }
+
   function customerManagerPanel(cm, turnNumber) {
     if (!cm || typeof cm !== 'object') {
       return `<article class="admin-travel-revision admin-customer-manager" data-customer-manager-panel="1" aria-label="Customer Conversation Manager"><header class="admin-travel-revision-head"><div class="admin-travel-revision-title-wrap"><h2 data-cm-title>Customer Conversation Manager</h2><div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(turnNumber)}</span></span></div></div></header><p class="admin-empty" role="status" data-customer-manager-empty="1">No customer manager snapshot was stored for this turn.</p></article>`;
     }
     const mode = String(cm.mode || 'planning');
     const sent = cm.sentiment && typeof cm.sentiment === 'object' ? cm.sentiment : {};
-    const score = Number(sent.frustration_score);
-    const hasScore = sent.frustration_score != null && Number.isFinite(score);
-    const mood = String(sent.current || '');
+    const rawScoreVal = sent.frustration_score ?? sent.score;
+    const score = Number(rawScoreVal);
+    const hasScore = rawScoreVal != null && Number.isFinite(score);
+    const mood = String(sent.current || sent.label || '');
     const trend = String(sent.trend || '');
-    const focus = cm.active_focus && typeof cm.active_focus === 'object' ? cm.active_focus : null;
+    const focus = cm.active_focus && typeof cm.active_focus === 'object'
+      ? cm.active_focus
+      : (cm.activeGoalId || cm.activeLabel ? { id: cm.activeGoalId || '', label: cm.activeLabel || cm.activeGoalId || '', reason: '' } : null);
     const goals = Array.isArray(cm.goals) ? cm.goals : [];
     const gs = cm.goal_summary && typeof cm.goal_summary === 'object' ? cm.goal_summary : null;
-    const disclosed = Array.isArray(cm.disclosed_facts) ? cm.disclosed_facts : [];
-    const stillPrivate = Array.isArray(cm.still_private_facts) ? cm.still_private_facts : [];
+    const disclosed = Array.isArray(cm.disclosed_facts)
+      ? cm.disclosed_facts
+      : normalizeKvEntries(cm.disclosedFacts).map(([k, v]) => (k ? `${k}: ${v}` : v));
+    const stillPrivate = Array.isArray(cm.still_private_facts)
+      ? cm.still_private_facts
+      : normalizeKvEntries(cm.privateFacts).map(([k, v]) => (k ? `${k}: ${v}` : v));
     const unconfirmed = Array.isArray(cm.unconfirmed_names) ? cm.unconfirmed_names : [];
     const openComplaints = Array.isArray(cm.open_complaints) ? cm.open_complaints : [];
     const unresolvedGripes = Array.isArray(cm.unresolved_gripes) ? cm.unresolved_gripes : [];
+    const genericGripes = [...(Array.isArray(cm.gripes) ? cm.gripes : []), ...(Array.isArray(cm.pushback) ? cm.pushback : [])]
+      .map((item) => (typeof item === 'string' ? item : item?.topic || item?.label || ''))
+      .filter(Boolean);
     const retryCap = Number(cm.complaint_retry_cap);
     const hasRetryCap = cm.complaint_retry_cap != null && Number.isFinite(retryCap);
     const meta = `<div class="admin-travel-meta"><span class="admin-travel-pill">t<span data-cm-turn>${safe(cm.turn ?? turnNumber)}</span></span><span class="admin-travel-pill admin-cm-mode" data-cm-mode="${safe(mode)}">${safe(mode)}</span>${cm.mode_reason ? `<span class="admin-travel-pill" data-cm-mode-reason>${safe(cm.mode_reason)}</span>` : ''}${mood ? `<span class="admin-travel-pill admin-cm-sentiment" data-cm-sentiment="${safe(mood)}">${safe(mood)}${hasScore ? ` ${safe(score)}/10` : ''}</span>` : ''}</div>`;
@@ -389,8 +556,11 @@ window.startVkAdminReview = (() => {
     const unresolvedMarkup = unresolvedGripes.length
       ? `<div class="admin-travel-sub" data-cm-unresolved-gripes><h3>Capped gripes</h3><ul class="admin-travel-list">${unresolvedGripes.map((item) => `<li class="admin-travel-row" data-cm-gripe><span class="admin-travel-row-primary" data-cm-gripe-topic>${safe(item.topic)}</span><span class="admin-travel-pill admin-cm-warn" data-cm-gripe-count>capped ${safe(item.attempts ?? 0)}/${safe(item.max_retries ?? (hasRetryCap ? retryCap : 0))}</span></li>`).join('')}</ul></div>`
       : '';
-    const gripesBody = openMarkup || unresolvedMarkup
-      ? `${openMarkup}${unresolvedMarkup}`
+    const genericGripesMarkup = genericGripes.length && !openComplaints.length && !unresolvedGripes.length
+      ? `<div class="admin-travel-sub" data-cm-generic-gripes><h3>Gripes</h3><ul class="admin-travel-list">${[...new Set(genericGripes)].map((text) => `<li class="admin-travel-row"><span class="admin-travel-row-primary">${safe(text)}</span></li>`).join('')}</ul></div>`
+      : '';
+    const gripesBody = openMarkup || unresolvedMarkup || genericGripesMarkup
+      ? `${openMarkup}${unresolvedMarkup}${genericGripesMarkup}`
       : '<p class="admin-empty" data-cm-gripes-empty="1">No open gripes.</p>';
     const sentimentFacts = [
       mood ? `<div><dt>Mood</dt><dd data-cm-sentiment-current>${safe(mood)}</dd></div>` : '',
@@ -474,6 +644,7 @@ window.startVkAdminReview = (() => {
 
   function scrubTravelSummary({ target: control }) {
     if (control.id === 'adminTravelTurn') selectTravelSummaryTurn(control, control.valueAsNumber);
+    else if (control.id === 'adminConversationTurn') selectConversationTurn(control, control.valueAsNumber);
   }
 
   function onboarding(vac, artifacts) {
@@ -543,7 +714,7 @@ window.startVkAdminReview = (() => {
 
   function viewContent(vac) {
     const renderView = {
-      dialog, turns: conversationTurns, 'travel-summary': travelSummary, feedback: feedbackView, trip: vacationSite, keepsake,
+      dialog, conversation: conversationManagersView, turns: conversationTurns, 'travel-summary': travelSummary, feedback: feedbackView, trip: vacationSite, keepsake,
       onboarding, captures, vacations: vacationList,
     }[state.view];
     return renderView(vac, state.artifacts.get(vac.tripId));
@@ -570,7 +741,19 @@ window.startVkAdminReview = (() => {
   function handleClick(event) {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.dataset.travelPanel) {
+    if (button.dataset.conversationPanel) {
+      state.conversationPanel = button.dataset.conversationPanel;
+      const view = button.closest('.admin-conversation');
+      const grid = view?.querySelector('[data-conversation-grid]');
+      if (grid) grid.dataset.conversationPanelMode = state.conversationPanel;
+      view?.querySelectorAll('[data-conversation-panel]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.conversationPanel === state.conversationPanel));
+      });
+    } else if (button.dataset.conversationStep) {
+      if (button.disabled) return;
+      const slider = button.parentElement.querySelector('#adminConversationTurn');
+      selectConversationTurn(slider, slider.valueAsNumber + Number(button.dataset.conversationStep));
+    } else if (button.dataset.travelPanel) {
       state.travelSummaryPanel = button.dataset.travelPanel;
       const view = button.closest('.admin-travel');
       const compare = view?.querySelector('[data-travel-compare]');
@@ -590,7 +773,7 @@ window.startVkAdminReview = (() => {
       state.view = button.dataset.view;
       if (state.view === 'feedback-all') void loadFeedbackRollup();
       renderViewPane();
-      if (state.view === 'travel-summary' || state.view === 'turns') void loadTravelSummary(viewTrip());
+      if (state.view === 'travel-summary' || state.view === 'turns' || state.view === 'conversation') void loadTravelSummary(viewTrip());
       document.getElementById('tripButton').focus();
     } else if (button.dataset.tripId === 'all') showCustomer(null);
     else if (button.hasAttribute('data-clear-all')) void clearAll();
@@ -797,7 +980,8 @@ window.startVkAdminReview = (() => {
     if (!account.vacations.some((row) => row.tripId === vacation.tripId)) account.vacations.unshift(vacation);
     state.details.set(vacation.tripId, vacation);
     state.recent.add(key);
-    showCustomer({ key, tripId: vacation.tripId }, params.get('view') === 'turns' ? 'turns' : 'dialog');
+    const linkedView = params.get('view');
+    showCustomer({ key, tripId: vacation.tripId }, linkedView === 'turns' || linkedView === 'conversation' ? linkedView : 'dialog');
     return true;
   }
 
@@ -811,12 +995,14 @@ window.startVkAdminReview = (() => {
     state.view = selection ? (view || 'dialog') : 'all';
     state.travelSummaryTurn = null;
     state.travelSummaryPanel = 'both';
+    state.conversationTurn = null;
+    state.conversationPanel = 'both';
     history.replaceState({ ...history.state, vkAdminSelection: selection }, '');
     if (sameCustomer) renderViewPane();
     else render();
     if (selection) {
       void loadArtifacts(selection.tripId);
-      if (state.view === 'turns' || state.view === 'travel-summary' || new URLSearchParams(location.search).get('vacationId') === selection.tripId) {
+      if (state.view === 'turns' || state.view === 'travel-summary' || state.view === 'conversation' || new URLSearchParams(location.search).get('vacationId') === selection.tripId) {
         void loadTravelSummary(selection.tripId);
       }
     }
@@ -840,7 +1026,7 @@ window.startVkAdminReview = (() => {
     if (viewTrip() !== id) return;
     const vac = state.details.get(id);
     markAdminViews(vac);
-    if (state.view === 'travel-summary' || state.view === 'turns') {
+    if (state.view === 'travel-summary' || state.view === 'turns' || state.view === 'conversation') {
       document.querySelector('.admin-view-panel').innerHTML = viewContent(vac);
     }
   }

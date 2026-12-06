@@ -187,7 +187,7 @@ try {
         await page.getByRole('option', { name, exact: true }).click();
       };
       const menuViews = [
-        'Dialog', 'Turns', 'Vacation Summary', 'Feedback & QA', 'Vacation site', 'Keepsake', 'Onboarding', 'Chat screenshots',
+        'Dialog', 'Conversation', 'Turns', 'Vacation Summary', 'Feedback & QA', 'Vacation site', 'Keepsake', 'Onboarding', 'Chat screenshots',
       ];
       const requests = [];
       page.on('request', (request) => requests.push([request.method(), new URL(request.url()).pathname]));

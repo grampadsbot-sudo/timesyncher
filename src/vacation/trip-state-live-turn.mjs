@@ -184,7 +184,7 @@ async function runToolCalls({
 export async function produceTripStateLiveReply({
   trip = null, tripStateRevision = null, tripStateActions = null, tripStateActionContext = null,
   tripStateStore = null, customerTurn = '', session = null, env = process.env,
-  rules = null, understanding = null, postIntake = false,
+  rules = null, understanding = null, postIntake = false, conversationManagerGuidance = '',
 } = {}) {
   if (!trip?.id || !tripStateActionsEnabled({ env, trip })) return null;
   if (!tripStateRevision) return { reply: null, rules, reason: 'trip_state_revision_unavailable' };
@@ -211,6 +211,7 @@ export async function produceTripStateLiveReply({
   const baseCall = {
     rules, jev, customerTurn, stage: 'vacation_conversation', screen: 'vacation-app',
     env, postIntake: postIntake === true, purpose: 'reply_draft',
+    ...(String(conversationManagerGuidance || '').trim() ? { systemExtra: String(conversationManagerGuidance).trim() } : {}),
   };
   let model = await callTieredModel({ ...baseCall, tripStateContext, tripStateMode: 'plan' });
   if (model?.called && Array.isArray(model.toolCalls) && model.toolCalls.length > 0) {

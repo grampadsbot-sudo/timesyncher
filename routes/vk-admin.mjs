@@ -14,11 +14,12 @@ import {
 import { feedbackRollupRows } from '../src/vacation/vk-admin-feedback.mjs';
 import {
   artifactType, listNotes, listReviewArtifacts, listTravelSummarySnapshots,
-  loadCustomerConversationManagerArtifact, loadFeedbackArtifact, loadNoteFile, travelSummaryTiming,
+  loadAppConversationManagerArtifact, loadCustomerConversationManagerArtifact, loadFeedbackArtifact, loadNoteFile, travelSummaryTiming,
   loadReviewArtifact, noteFromBody, notesPath, presentNote,
   saveCustomerConversationManagerArtifact, saveFeedbackArtifact, saveReviewArtifact,
   saveReviewResults, saveWelcome, vkAdminStorage,
 } from '../src/vacation/vk-admin-review-storage.mjs';
+import { buildVkConversationManagerTimeline } from '../src/vacation/vk-conversation-manager.mjs';
 import { adminViewsStatus } from '../src/vacation/vk-admin-views.mjs';
 
 const OWNER_SHELL = fileURLToPath(new URL('../vacation-app.html', import.meta.url));
@@ -200,30 +201,60 @@ async function handleArtifacts(req, res, env, db, getStore, tripId, artifact, ca
       detail: true, includeModelRules: true, includeCapabilities: true, env, capabilities: capabilitiesFn, includeFixtures,
     });
     if (!vacation) return notFound(res);
-    const snapshots = await listTravelSummarySnapshots(db, vacation);
-    const customerManager = vacation.isTest
-      ? await loadCustomerConversationManagerArtifact(getStore(), tripId)
-      : null;
+    const store = getStore();
+    const [snapshots, appManager, customerManager] = await Promise.all([
+      listTravelSummarySnapshots(db, vacation),
+      loadAppConversationManagerArtifact(store, tripId),
+      loadCustomerConversationManagerArtifact(store, tripId),
+    ]);
+    const conversationManagers = buildVkConversationManagerTimeline({
+      turns: vacation.turns,
+      appSnapshots: appManager?.snapshots || [],
+      customerSnapshots: customerManager?.snapshots || [],
+    });
     return send(res, 200, {
       ok: true,
       snapshots,
       capabilities: vacation.capabilities,
       timing: travelSummaryTiming(vacation, snapshots),
       admin_views: adminViewsStatus(vacation, snapshots),
+      conversationManagers,
+      ...(appManager?.snapshots?.length ? { appManagerSnapshots: appManager.snapshots } : {}),
       ...(customerManager?.snapshots?.length ? { customerManagerSnapshots: customerManager.snapshots } : {}),
+    });
+  }
+  if (artifact === 'conversation-managers') {
+    if (req.method !== 'GET') return methodNotAllowed(res);
+    const vacation = await findVkAdminVacation(db, tripId, { detail: true, includeFixtures });
+    if (!vacation) return notFound(res);
+    const store = getStore();
+    const [appManager, customerManager] = await Promise.all([
+      loadAppConversationManagerArtifact(store, tripId),
+      loadCustomerConversationManagerArtifact(store, tripId),
+    ]);
+    const conversationManagers = buildVkConversationManagerTimeline({
+      turns: vacation.turns,
+      appSnapshots: appManager?.snapshots || [],
+      customerSnapshots: customerManager?.snapshots || [],
+    });
+    return send(res, 200, {
+      ok: true,
+      conversationManagers,
+      appSnapshots: appManager?.snapshots || [],
+      customerSnapshots: customerManager?.snapshots || [],
     });
   }
   if (artifact === 'customer-conversation-manager') {
     if (!['GET', 'POST', 'PUT'].includes(req.method)) return methodNotAllowed(res);
     const vacation = await findVkAdminVacation(db, tripId, { includeFixtures });
     if (!vacation) return notFound(res);
-    if (!vacation.isTest) {
-      return send(res, 403, { ok: false, error: 'captures require a test vacation' });
-    }
     const store = getStore();
     if (req.method === 'GET') {
       const payload = await loadCustomerConversationManagerArtifact(store, tripId);
       return send(res, 200, { ok: true, snapshots: payload?.snapshots || [] });
+    }
+    if (!vacation.isTest) {
+      return send(res, 403, { ok: false, error: 'captures require a test vacation' });
     }
     if (!jsonRequest(req)) return send(res, 415, { ok: false, error: 'JSON required' });
     const body = await readBody(req);

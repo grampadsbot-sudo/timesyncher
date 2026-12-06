@@ -1,0 +1,4 @@
+97a4146df6ae3926a056acdf13cda3f90fa8e91fbf0b2dae039eeeb2b4208d53  lib/shared/conversation-manager/goal-config.js
+3c53bc8f91248659f418cc9bb4317336ed4b3c1516d9245004ef075ff46bb39a  lib/shared/conversation-manager/core.js
+da28e69d27c2bcf707118ed6898c399522929c377a4170556102ca5929b330dd  lib/shared/conversation-manager/index.js
+a381e21c2e18f03116a4b2faef40577935e7e97e1f09d4b649863e48addafe24  scripts/conversation-manager-sync.mjs

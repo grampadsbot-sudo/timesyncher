@@ -1325,14 +1325,14 @@ export async function produceLiveAppReply({
   customerTurn, session, priorTurns, tripTitle, placeResults = [], placeSearchTurn = false, webResearchTurn = false, env = process.env,
   seatDollars: suppliedSeatDollars = null, intake = false, wantedThings = [], roster = null, rosterError = null, extractedDestination = '', extractedTitle = '',
   destinationError = null, titleError = null, savedStart = '', savedEnd = '', loadOwnerPlan = null, loadSavedTripRecordFn = loadSavedTripRecord,
-  turnActionResults = null, placeSearchReplyFacts = null, understanding = null, travelSummary = null, trip = null, tripStateRevision = null, tripStateActions = null, tripStateActionContext = null, tripStateStore = null } = {}) {
+  turnActionResults = null, placeSearchReplyFacts = null, understanding = null, travelSummary = null, trip = null, tripStateRevision = null, tripStateActions = null, tripStateActionContext = null, tripStateStore = null, conversationManagerGuidance = '' } = {}) {
   const vkBotReply = trip?.id && tripStateActionsEnabled({ env, trip }) ? null : await routeVkBotMcpReply({ customerTurn, session, priorTurns, tripTitle, env });
   if (vkBotReply) return requireReplyQuality(vkBotReply, { customerTurn, tripContext: { travelSummary }, env });
   const rules = await loadVacationAppReplyRules(env);
   const history = Array.isArray(priorTurns) ? priorTurns : [];
   const intakeTurn = { text: customerTurn, intake: intake === true };
   const postIntake = firstMarkedIntake(intakeTurn, history);
-  const tripStateResult = await produceTripStateLiveReply({ trip, tripStateRevision, tripStateActions, tripStateActionContext, tripStateStore, customerTurn, session, env, rules, understanding, postIntake }); if (tripStateResult) return tripStateResult;
+  const tripStateResult = await produceTripStateLiveReply({ trip, tripStateRevision, tripStateActions, tripStateActionContext, tripStateStore, customerTurn, session, env, rules, understanding, postIntake, conversationManagerGuidance }); if (tripStateResult) return tripStateResult;
   const memory = memoryTurns(history);
   if (postIntake) return produceFirstIntakeReply({ customerTurn, session, tripTitle, env, rules, wantedThings, roster, extractedDestination, savedStart, savedEnd, turnActionResults, understanding, travelSummary, ...(loadOwnerPlan ? { loadOwnerPlan } : {}) });
   let intent = emptyIntent();
@@ -1437,7 +1437,7 @@ export async function produceLiveAppReply({
     speaker ? `The person speaking now is ${speaker}. Address ${speaker}. Do not address ${tripFacts.ownerName || 'the account holder'} as if they sent this message.` : '',
     placeResultExtra(modelPlaceSources),
     resolvedDestination.ask ? DESTINATION_ASK : '',
-    inviteContactLiveReplySystemExtra(tripContext),
+    inviteContactLiveReplySystemExtra(tripContext), String(conversationManagerGuidance || '').trim(),
   ].filter(Boolean).join(' ');
   const placeHooks = inTurnPlaceLiveReplyHooks(tripContext, enforceInTurnPlaces, env);
   const shipInTurnDraft = (draft, extra = {}) => placeHooks.shipDraft(draft, inTurnProviderResults, extra);
