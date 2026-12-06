@@ -169,7 +169,25 @@ test('App Manager detects itinerary gaps, flexible answers, mid-run goalOverride
   assert.equal(evalResult.snapshot.goals.find((g) => g.id === 'food_and_diet').status, 'done');
   assert.ok(evalResult.snapshot.openThreads.some((t) => /Overlapping times/.test(t.label)));
   assert.ok(evalResult.snapshot.openThreads.some((t) => /Unscheduled saved item/.test(t.label)));
-  assert.ok(evalResult.snapshot.openThreads.some((t) => /Blank trip day/.test(t.label)));
+  assert.ok(evalResult.snapshot.openThreads.some((t) => /Missing booking window: Time Out Market/.test(t.label)));
+  assert.equal(evalResult.snapshot.openThreads.some((t) => /\breservations?\b/i.test(t.label)), false);
+  assert.ok(evalResult.snapshot.openThreads.some((t) => /Blank vacation day/.test(t.label)));
+  assert.equal(evalResult.snapshot.openThreads.some((t) => /\btrip\b/i.test(t.label)), false);
+
+  const monthOnlyEval = evaluateVkAppConversationManager({
+    trip: { id: 'trip-month-only', destination: 'Lisbon, Portugal', metadata: {} },
+    customerTurn: 'Thinking of visiting Sept. 5th through Oct 12.',
+    env: {},
+  });
+  assert.equal(monthOnlyEval.signals.hasDates, true);
+  assert.equal(monthOnlyEval.snapshot.goals.find((g) => g.id === 'dates_and_length').status, 'done');
+
+  const nonMonthEval = evaluateVkAppConversationManager({
+    trip: { id: 'trip-non-month', destination: 'Lisbon, Portugal', metadata: {} },
+    customerTurn: 'We liked room 12 and maybe May 40 ideas.',
+    env: {},
+  });
+  assert.equal(nonMonthEval.signals.hasDates, false);
 
   const liveCustomer = buildVkCustomerConversationManager({
     trip,

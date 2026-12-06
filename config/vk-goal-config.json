@@ -5,7 +5,7 @@
   "north_star": "Help the traveler build a complete, realistic, personalized day-by-day itinerary without interrogating them like a form — capture only what shapes real choices, treat explicit \"flexible / doesn't matter / surprise me\" answers as done, and close concrete gaps in the saved itinerary.",
   "core_buckets": {
     "trip_frame": {
-      "label": "Trip Frame (Essentials)",
+      "label": "Vacation Frame (Essentials)",
       "goals": [
         {
           "id": "destination_and_anchor",
@@ -19,9 +19,9 @@
         {
           "id": "dates_and_length",
           "label": "Dates & length",
-          "goal": "Confirm travel dates (or trip length + target season/month) and arrival/departure windows if known.",
-          "hint": "Confirm the travel dates (or trip length and target month/season) and arrival or departure windows if known.",
-          "done_when": "Travel dates or trip length + season confirmed, including arrival/departure windows if relevant.",
+          "goal": "Confirm travel dates (or vacation length + target season/month) and arrival/departure windows if known.",
+          "hint": "Confirm the travel dates (or vacation length and target month/season) and arrival or departure windows if known.",
+          "done_when": "Travel dates or vacation length + season confirmed, including arrival/departure windows if relevant.",
           "runtime_goals": ["dates_and_length"],
           "fields": ["dates", "arrival_departure"]
         },
@@ -92,9 +92,9 @@
         {
           "id": "day_by_day_coverage",
           "label": "Day-by-day coverage",
-          "goal": "Ensure every trip day has a coherent flow with no accidental blank days or unrealistic transit hops (respecting intentional free days).",
-          "hint": "Check for accidental blank trip days or unrealistic transit hops while respecting any intentional free or rest days.",
-          "done_when": "Every trip day has a coherent flow or is an intentional free day, with realistic transit between stops.",
+          "goal": "Ensure every vacation day has a coherent flow with no accidental blank days or unrealistic transit hops (respecting intentional free days).",
+          "hint": "Check for accidental blank vacation days or unrealistic transit hops while respecting any intentional free or rest days.",
+          "done_when": "Every vacation day has a coherent flow or is an intentional free day, with realistic transit between stops.",
           "runtime_goals": ["day_by_day_coverage"],
           "fields": ["day_coverage"]
         },

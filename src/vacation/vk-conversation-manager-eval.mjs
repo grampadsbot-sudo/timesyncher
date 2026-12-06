@@ -2,7 +2,7 @@ import { clipText, isExplicitStopPhrase, isPureStopPhrase } from '../../lib/shar
 import { parseRevisionState } from './vk-travel-summary.mjs';
 
 const FLEXIBLE_RE = /\b(?:flexible|doesn['’]?t\s+matter|don['’]?t\s+(?:care|mind)|surprise\s+(?:me|us)|up\s+to\s+you|no\s+(?:preference|preferences|restrictions|allergies)|whatever\s+works|open\s+to\s+anything|anything\s+goes|either\s+way|dealer['’]?s\s+choice)\b/i;
-const DATE_OR_LENGTH_RE = /\b(?:\d{4}-\d{2}-\d{2}|\d+\s*(?:-|\s)?\s*(?:day|days|night|nights|week|weeks)|(?:spring|summer|fall|autumn|winter)\s+20\d{2}|weekend\s+(?:trip|getaway))\b/i;
+const DATE_OR_LENGTH_RE = /\b(?:\d{4}-\d{2}-\d{2}|\d+\s*(?:-|\s)?\s*(?:day|days|night|nights|week|weeks)|(?:spring|summer|fall|autumn|winter)\s+20\d{2}|weekend\s+(?:trip|vacation|getaway))\b/i;
 const MONTH_DAY_CANDIDATE_RE = /\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi;
 const PARTY_RE = /\b(?:solo|just\s+me|by\s+myself|couple|husband|wife|partner|spouse|family|kids?|children|toddler|baby|teen|teens|adults?|friends?|group\s+of\s+\d+|\d+\s+(?:adults?|people|travelers?|kids?|children)|wheelchair|mobility|accessible|accessibility|stroller|anniversary|honeymoon|birthday)\b/i;
 const MUST_DO_VIBE_RE = /\b(?:must[\s-]?do|want\s+to\s+(?:see|do|visit|try)|love\s+(?:museums?|hiking|beaches?|art|history|parks?|nature|shopping|music|theme\s+parks?)|skip|not\s+for\s+us|avoid|no\s+(?:museums?|crowds?|nightlife|bars?|hiking)|vibe|interested\s+in|bucket\s+list)\b/i;
@@ -19,11 +19,21 @@ const GRIPE_PATTERNS = [
 ];
 const POSITIVE_RE = /\b(?:thanks?|thank\s+you|awesome|great|perfect|love\s+(?:it|that|this)|sounds\s+good|looks\s+great|helpful|excited)\b/i;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const MONTH_NAMES = [
-  ['january', 'jan'], ['february', 'feb'], ['march', 'mar'], ['april', 'apr'],
-  ['may', 'may'], ['june', 'jun'], ['july', 'jul'], ['august', 'aug'],
-  ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'], ['december', 'dec'],
-];
+function buildMonthNames() {
+  const longFmt = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
+  const shortFmt = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });
+  const refYear = new Date().getUTCFullYear();
+  return Array.from({ length: 12 }, (_, monthIndex) => {
+    const sample = new Date(Date.UTC(refYear, monthIndex, 1));
+    const full = longFmt.format(sample).toLowerCase();
+    const abbr = shortFmt.format(sample).toLowerCase();
+    const variants = [full];
+    if (full.startsWith(`${abbr}t`)) variants.push(`${abbr}t`);
+    if (!variants.includes(abbr)) variants.push(abbr);
+    return variants;
+  });
+}
+const MONTH_NAMES = buildMonthNames();
 const MONTH_WORD_SET = new Set(MONTH_NAMES.flat());
 
 function hasDateOrLengthMention(text) {

@@ -147,7 +147,7 @@ function buildVkOpenThreads(signals, goals) {
     const sample = gaps.blankDays.slice(0, 3).join(', ');
     threads.push(buildOpenThread({
       id: 'gap:blank_days',
-      label: `Blank trip day${gaps.blankDays.length === 1 ? '' : 's'} with no items: ${sample}`,
+      label: `Blank vacation day${gaps.blankDays.length === 1 ? '' : 's'} with no items: ${sample}`,
       status: 'open',
       priority: 75,
       goalId: 'day_by_day_coverage',
