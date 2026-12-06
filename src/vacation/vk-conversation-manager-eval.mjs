@@ -2,7 +2,8 @@ import { clipText, isExplicitStopPhrase, isPureStopPhrase } from '../../lib/shar
 import { parseRevisionState } from './vk-travel-summary.mjs';
 
 const FLEXIBLE_RE = /\b(?:flexible|doesn['’]?t\s+matter|don['’]?t\s+(?:care|mind)|surprise\s+(?:me|us)|up\s+to\s+you|no\s+(?:preference|preferences|restrictions|allergies)|whatever\s+works|open\s+to\s+anything|anything\s+goes|either\s+way|dealer['’]?s\s+choice)\b/i;
-const DATE_OR_LENGTH_RE = /\b(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}|\d{4}-\d{2}-\d{2}|\d+\s*(?:-|\s)?\s*(?:day|days|night|nights|week|weeks)|(?:spring|summer|fall|autumn|winter)\s+20\d{2}|weekend\s+(?:trip|getaway))\b/i;
+const DATE_OR_LENGTH_RE = /\b(?:\d{4}-\d{2}-\d{2}|\d+\s*(?:-|\s)?\s*(?:day|days|night|nights|week|weeks)|(?:spring|summer|fall|autumn|winter)\s+20\d{2}|weekend\s+(?:trip|getaway))\b/i;
+const MONTH_DAY_CANDIDATE_RE = /\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi;
 const PARTY_RE = /\b(?:solo|just\s+me|by\s+myself|couple|husband|wife|partner|spouse|family|kids?|children|toddler|baby|teen|teens|adults?|friends?|group\s+of\s+\d+|\d+\s+(?:adults?|people|travelers?|kids?|children)|wheelchair|mobility|accessible|accessibility|stroller|anniversary|honeymoon|birthday)\b/i;
 const MUST_DO_VIBE_RE = /\b(?:must[\s-]?do|want\s+to\s+(?:see|do|visit|try)|love\s+(?:museums?|hiking|beaches?|art|history|parks?|nature|shopping|music|theme\s+parks?)|skip|not\s+for\s+us|avoid|no\s+(?:museums?|crowds?|nightlife|bars?|hiking)|vibe|interested\s+in|bucket\s+list)\b/i;
 const PACE_RE = /\b(?:relaxed|laid[\s-]?back|slow\s+mornings?|early\s+starts?|packed|fast[\s-]?paced|downtime|pool\s+break|afternoon\s+break|nap|leisurely|easygoing|not\s+too\s+rushed|busy\s+days?|chill|low[\s-]?key|pace)\b/i;
@@ -23,6 +24,20 @@ const MONTH_NAMES = [
   ['may', 'may'], ['june', 'jun'], ['july', 'jul'], ['august', 'aug'],
   ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'], ['december', 'dec'],
 ];
+const MONTH_WORD_SET = new Set(MONTH_NAMES.flat());
+
+function hasDateOrLengthMention(text) {
+  const s = String(text || '');
+  if (DATE_OR_LENGTH_RE.test(s)) return true;
+  MONTH_DAY_CANDIDATE_RE.lastIndex = 0;
+  let match = MONTH_DAY_CANDIDATE_RE.exec(s);
+  while (match) {
+    const day = Number(match[2]);
+    if (MONTH_WORD_SET.has(match[1].toLowerCase()) && day >= 1 && day <= 31) return true;
+    match = MONTH_DAY_CANDIDATE_RE.exec(s);
+  }
+  return false;
+}
 
 function isoDateOnly(value) {
   if (!value) return '';
@@ -243,7 +258,7 @@ function matchGoalsForText(text) {
   const s = String(text || '');
   const matched = new Set();
   if (!s.trim()) return matched;
-  if (DATE_OR_LENGTH_RE.test(s)) matched.add('dates_and_length');
+  if (hasDateOrLengthMention(s)) matched.add('dates_and_length');
   if (PARTY_RE.test(s)) matched.add('travelers_and_party');
   if (MUST_DO_VIBE_RE.test(s)) matched.add('must_dos_and_vibe');
   if (PACE_RE.test(s)) matched.add('pace_and_rhythm');
@@ -308,7 +323,7 @@ export function extractVkTravelerSignals({
   const destination = String(saved.trip?.destination || trip?.destination || disclosedByKind('destination')[0] || '').trim();
   const startDate = isoDateOnly(saved.trip?.start || trip?.start_date || trip?.startDate);
   const endDate = isoDateOnly(saved.trip?.end || trip?.end_date || trip?.endDate);
-  const dateMention = DATE_OR_LENGTH_RE.test(allCustomerText) || disclosedByKind('dates').length > 0;
+  const dateMention = hasDateOrLengthMention(allCustomerText) || disclosedByKind('dates').length > 0;
   const hasDates = Boolean(startDate || endDate || dateMention);
 
   const travelersMap = saved.travelers && typeof saved.travelers === 'object' ? Object.values(saved.travelers) : [];

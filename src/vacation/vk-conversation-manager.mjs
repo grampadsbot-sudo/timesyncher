@@ -136,7 +136,7 @@ function buildVkOpenThreads(signals, goals) {
     const titles = gaps.missingBookingWindows.slice(0, 2).map((item) => item.title).join(', ');
     threads.push(buildOpenThread({
       id: 'gap:booking_windows',
-      label: `Missing reservation/booking window: ${titles}`,
+      label: `Missing booking window: ${titles}`,
       status: 'open',
       priority: 80,
       goalId: 'unscheduled_and_conflicts',
