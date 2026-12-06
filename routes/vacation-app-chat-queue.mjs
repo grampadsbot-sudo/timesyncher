@@ -27,6 +27,7 @@ import { prepareProactiveTripState } from '../src/vacation/trip-state-proactive.
 import { createTripStateActions } from '../src/vacation/trip-state-actions.mjs';
 import { createTripStateRevisionStore } from '../src/vacation/trip-state-revision-store.mjs';
 import { tripStateActionsEnabled } from '../src/vacation/trip-state-actions-enabled.mjs';
+import { runVkConversationManagersForTurn } from '../src/vacation/vk-conversation-manager.mjs';
 export async function queueVacationAppTurn(db, session, trip, body, hooks, intake = {}) {
   const env = process.env;
   const tripId = trip?.id ?? null;
@@ -296,6 +297,7 @@ export async function queueVacationAppTurn(db, session, trip, body, hooks, intak
     customerText: requestText, priorTurns: proactiveHistory.map(({ turn, text: bodyText }) => ({ turn, role: 'customer', text: bodyText })),
     prepareArgs: { trip, requestId, turn: tripStateTurn, actorId: session.customer_id, classification, text: requestText },
   } : null;
+  const convManagers = await runVkConversationManagersForTurn({ db, trip, session, body, tripStateRevision, priorTurns, requestText, customerTurnNumber: tripStateTurn, customerTurnId: turnRows[0]?.id || null, env, store: hooks?.adminStore || null });
   let produced;
   const replyStarted = Date.now();
   try {
@@ -340,7 +342,7 @@ export async function queueVacationAppTurn(db, session, trip, body, hooks, intak
         loadOwnerPlan,
         turnActionResults: itineraryEditAuthoritative ? { ...(turnActionResults || {}), itineraryEditAuthoritative } : turnActionResults,
         placeSearchReplyFacts, understanding: classification.understanding,
-        trip, tripStateRevision, ...(useTripState ? { tripStateActions, tripStateActionContext, tripStateStore } : {}),
+        trip, tripStateRevision, conversationManagerGuidance: convManagers.guidance, ...(useTripState ? { tripStateActions, tripStateActionContext, tripStateStore } : {}),
       });
     }
   } catch (error) {

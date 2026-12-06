@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "status": "approved_by_craig_20261205",
+  "approved_at": "2026-12-05",
+  "north_star": "Help the traveler build a complete, realistic, personalized day-by-day itinerary without interrogating them like a form — capture only what shapes real choices, treat explicit \"flexible / doesn't matter / surprise me\" answers as done, and close concrete gaps in the saved itinerary.",
+  "core_buckets": {
+    "trip_frame": {
+      "label": "Trip Frame (Essentials)",
+      "goals": [
+        {
+          "id": "destination_and_anchor",
+          "label": "Destination & anchor",
+          "goal": "Confirm destination(s), arrival/departure hubs, and any fixed anchor events or existing bookings.",
+          "hint": "Confirm the destination(s), arrival or departure hubs, and any fixed anchor events or existing bookings without re-asking what is already stated.",
+          "done_when": "Destination(s) confirmed along with any fixed anchors or existing bookings (or confirmed none).",
+          "runtime_goals": ["destination_and_anchor"],
+          "fields": ["destination", "anchors"]
+        },
+        {
+          "id": "dates_and_length",
+          "label": "Dates & length",
+          "goal": "Confirm travel dates (or trip length + target season/month) and arrival/departure windows if known.",
+          "hint": "Confirm the travel dates (or trip length and target month/season) and arrival or departure windows if known.",
+          "done_when": "Travel dates or trip length + season confirmed, including arrival/departure windows if relevant.",
+          "runtime_goals": ["dates_and_length"],
+          "fields": ["dates", "arrival_departure"]
+        },
+        {
+          "id": "travelers_and_party",
+          "label": "Travelers & party",
+          "goal": "Confirm who is traveling (adults, kids/ages, mobility/accessibility needs, special occasions).",
+          "hint": "Confirm who is traveling (adults, kids and ages, accessibility or mobility needs, or special occasions) only if not already clear.",
+          "done_when": "Traveling party confirmed (adults, kids/ages, any mobility/accessibility notes or occasion).",
+          "runtime_goals": ["travelers_and_party"],
+          "fields": ["party", "accessibility"]
+        }
+      ]
+    },
+    "taste_and_priorities": {
+      "label": "Taste & Priorities (Personalization)",
+      "goals": [
+        {
+          "id": "must_dos_and_vibe",
+          "label": "Must-dos & vibe",
+          "goal": "Capture top must-do experiences, interests, and explicit \"skip / not for us\" preferences.",
+          "hint": "Capture top must-do experiences, interests, and anything they explicitly want to skip; treat flexible or surprise-me answers as complete.",
+          "done_when": "Top must-dos, interests, or explicit skip/flexible preferences captured.",
+          "runtime_goals": ["must_dos_and_vibe"],
+          "fields": ["must_dos", "vibe"]
+        },
+        {
+          "id": "pace_and_rhythm",
+          "label": "Pace & rhythm",
+          "goal": "Understand desired daily pace (packed vs relaxed, early starts vs slow mornings, built-in downtime).",
+          "hint": "Note preferred daily pace (packed vs relaxed, early starts vs slow mornings, built-in downtime); treat flexible answers as complete.",
+          "done_when": "Desired daily pace and downtime rhythm confirmed or explicitly flexible.",
+          "runtime_goals": ["pace_and_rhythm"],
+          "fields": ["pace"]
+        },
+        {
+          "id": "stay_and_neighborhood",
+          "label": "Stay & neighborhood",
+          "goal": "Confirm lodging status (already booked vs needs options) and preferred neighborhood/style.",
+          "hint": "Confirm whether lodging is already booked or needs options, plus preferred neighborhood or style if relevant.",
+          "done_when": "Lodging booked/saved or neighborhood/style preference captured (or explicitly flexible).",
+          "runtime_goals": ["stay_and_neighborhood"],
+          "fields": ["lodging", "neighborhood"]
+        },
+        {
+          "id": "food_and_diet",
+          "label": "Food & diet",
+          "goal": "Capture dining style, food priorities, and any dietary restrictions or allergies.",
+          "hint": "Capture dining style, food priorities, and any dietary restrictions or allergies without interrogating; treat no-preference answers as complete.",
+          "done_when": "Dining style/priorities and dietary restrictions or allergies captured (or confirmed none/flexible).",
+          "runtime_goals": ["food_and_diet"],
+          "fields": ["food", "diet"]
+        },
+        {
+          "id": "budget_and_transport",
+          "label": "Budget & transport",
+          "goal": "Capture rough comfort/budget tier and how they plan to get around (walking, transit, rental car, rideshare).",
+          "hint": "Capture rough comfort or budget tier and how they plan to get around (walking, transit, rental car, rideshare) when it shapes suggestions.",
+          "done_when": "Rough budget/comfort tier and local transport mode captured (or explicitly flexible).",
+          "runtime_goals": ["budget_and_transport"],
+          "fields": ["budget", "transport"]
+        }
+      ]
+    },
+    "itinerary_completeness": {
+      "label": "Itinerary Completeness (Saved-Plan Gaps)",
+      "goals": [
+        {
+          "id": "day_by_day_coverage",
+          "label": "Day-by-day coverage",
+          "goal": "Ensure every trip day has a coherent flow with no accidental blank days or unrealistic transit hops (respecting intentional free days).",
+          "hint": "Check for accidental blank trip days or unrealistic transit hops while respecting any intentional free or rest days.",
+          "done_when": "Every trip day has a coherent flow or is an intentional free day, with realistic transit between stops.",
+          "runtime_goals": ["day_by_day_coverage"],
+          "fields": ["day_coverage"]
+        },
+        {
+          "id": "unscheduled_and_conflicts",
+          "label": "Unscheduled & conflicts",
+          "goal": "Resolve unscheduled saved items (`starts_at == null`), overlapping times, or missing reservation/booking windows.",
+          "hint": "Help place unscheduled saved items onto days, resolve any overlapping scheduled times, and flag missing reservation or booking windows.",
+          "done_when": "No unintended unscheduled saved items, overlapping times, or missing booking windows remain.",
+          "runtime_goals": ["unscheduled_and_conflicts"],
+          "fields": ["unscheduled_items", "time_conflicts", "booking_windows"]
+        }
+      ]
+    }
+  },
+  "overlays": {
+    "family_with_kids": {
+      "label": "Family with Kids",
+      "default_active": false,
+      "match": {
+        "packs": [],
+        "patterns": []
+      },
+      "buckets": {
+        "trip_frame": [
+          {
+            "id": "kids_ages_and_nap_windows",
+            "label": "Kids ages & nap windows",
+            "goal": "Confirm kids' ages, stroller/nap or pool-break windows, and energy limits.",
+            "hint": "Account for kids' ages, stroller or nap breaks, and afternoon downtime when shaping days.",
+            "done_when": "Kids' ages and downtime/nap needs reflected in the day plan.",
+            "runtime_goals": ["travelers_and_party", "pace_and_rhythm"],
+            "fields": ["party", "pace"]
+          }
+        ],
+        "taste_and_priorities": [
+          {
+            "id": "kid_friendly_dining_and_activities",
+            "label": "Kid-friendly dining & stops",
+            "goal": "Balance kid-friendly activities and easy family dining with adult highlights.",
+            "hint": "Ensure stops and meals work smoothly for both kids and adults without long waits.",
+            "done_when": "Activities and dining choices match the family's mix of ages.",
+            "runtime_goals": ["must_dos_and_vibe", "food_and_diet"],
+            "fields": ["must_dos", "food"]
+          }
+        ]
+      }
+    },
+    "food_and_wine": {
+      "label": "Food & Wine",
+      "default_active": false,
+      "match": {
+        "packs": [],
+        "patterns": []
+      },
+      "buckets": {
+        "taste_and_priorities": [
+          {
+            "id": "reservation_anchors_and_tasting_priority",
+            "label": "Reservation anchors & tastings",
+            "goal": "Prioritize marquee dining reservations, wine tastings, markets, and advance booking windows.",
+            "hint": "Anchor key dinners or tastings early and flag advance reservation windows.",
+            "done_when": "Priority dining/tasting anchors and booking windows are captured.",
+            "runtime_goals": ["food_and_diet", "unscheduled_and_conflicts"],
+            "fields": ["food", "booking_windows"]
+          }
+        ]
+      }
+    },
+    "road_trip": {
+      "label": "Road Trip",
+      "default_active": false,
+      "match": {
+        "packs": [],
+        "patterns": []
+      },
+      "buckets": {
+        "trip_frame": [
+          {
+            "id": "drive_legs_and_overnight_stops",
+            "label": "Drive legs & overnight stops",
+            "goal": "Confirm daily driving limits, overnight base towns, and scenic route stops.",
+            "hint": "Keep daily driving legs realistic and confirm overnight stops along the route.",
+            "done_when": "Daily driving legs and overnight hubs are mapped out.",
+            "runtime_goals": ["destination_and_anchor", "day_by_day_coverage"],
+            "fields": ["destination", "day_coverage"]
+          }
+        ],
+        "taste_and_priorities": [
+          {
+            "id": "vehicle_parking_and_charging",
+            "label": "Vehicle, parking & charging",
+            "goal": "Confirm rental car or personal vehicle logistics, parking constraints, and EV charging or fuel stops.",
+            "hint": "Factor vehicle type, parking ease, and charging or fuel logistics into stops and lodging.",
+            "done_when": "Vehicle and parking/charging constraints are accounted for.",
+            "runtime_goals": ["budget_and_transport", "stay_and_neighborhood"],
+            "fields": ["transport", "lodging"]
+          }
+        ]
+      }
+    }
+  }
+}

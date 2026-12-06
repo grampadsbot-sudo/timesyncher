@@ -210,18 +210,21 @@ try {
   const jsonHeaders = { cookie, 'content-type': 'application/json' };
 
   await saveCustomerConversationManagerArtifact(store, realTripId, { turn: 1, snapshot: cmTurn1 });
-  for (const method of ['GET', 'POST', 'PUT']) {
+  const realGetRes = await fetch(cmUrl(realTripId), { headers: { cookie } });
+  assert.equal(realGetRes.status, 200, 'real customer vacation allows GET for conversation manager snapshots');
+  assert.deepEqual((await realGetRes.json()).snapshots.map((row) => row.turn), [1]);
+  for (const method of ['POST', 'PUT']) {
     const res = await fetch(cmUrl(realTripId), {
       method,
-      headers: method === 'GET' ? { cookie } : jsonHeaders,
-      ...(method === 'GET' ? {} : { body: JSON.stringify(cmTurn1) }),
+      headers: jsonHeaders,
+      body: JSON.stringify(cmTurn1),
     });
     assert.equal(res.status, 403, `real customer vacation must block ${method}`);
     assert.equal((await res.json()).error, 'captures require a test vacation');
   }
   for (const suffix of ['vacation-summary', 'travel-summary']) {
     const realSummary = await (await fetch(`${server.base}/api/admin/customers/${realTripId}/artifacts/${suffix}`, { headers: { cookie } })).json();
-    assert.equal(Object.hasOwn(realSummary, 'customerManagerSnapshots'), false, `non-test ${suffix} must not expose customerManagerSnapshots`);
+    assert.deepEqual(realSummary.customerManagerSnapshots.map((row) => row.turn), [1], `real ${suffix} exposes stored customerManagerSnapshots`);
   }
 
   assert.equal((await fetch(cmUrl(randomUUID()), { headers: { cookie } })).status, 404);
@@ -249,8 +252,8 @@ try {
     await desktop.locator('#tripButton').click();
     await desktop.locator('#vacationDropdown.open').getByRole('option', { name: 'Vacation Summary', exact: true }).click();
     await desktop.locator('[data-revision-trip-title]').waitFor();
-    assert.equal(await desktop.locator('[data-customer-manager-panel]').count(), 0);
-    assert.equal(await desktop.locator('[data-travel-panel-toggle]').count(), 0);
+    assert.equal(await desktop.locator('[data-customer-manager-panel]').count(), 1);
+    assert.equal(await desktop.locator('[data-travel-panel-toggle]').count(), 1);
 
     await desktop.locator('#tripButton').click();
     await desktop.locator('#vacationDropdown.open').getByRole('option', { name: 'All Customers', exact: true }).click();
