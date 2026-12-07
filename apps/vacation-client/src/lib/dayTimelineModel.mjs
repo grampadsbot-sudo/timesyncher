@@ -45,9 +45,11 @@ export function parseDurationMinutes(raw) {
   const minutes = s.match(/(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?\b/);
   if (hours) total += Number(hours[1]) * 60;
   if (minutes) total += Number(minutes[1]);
-  if (hours || minutes) return Math.round(total);
+  if (hours || minutes) return Number.isFinite(total) ? Math.round(total) : null;
   const match = s.match(/(\d+(?:\.\d+)?)/);
-  return match ? Number(match[1]) : null;
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 export function parseClockToMinutes(clock) {
   let s = text(clock).toLowerCase();
@@ -204,16 +206,17 @@ function haversineMiles(from, to) {
   const a =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * earthRadiusMiles * Math.asin(Math.sqrt(a));
+  return 2 * earthRadiusMiles * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))));
 }
 
 export function estimateTravelMinutes(fromPlace, toPlace) {
-  if (typeof fromPlace?.lat !== 'number' || typeof fromPlace?.lng !== 'number') return null;
-  if (typeof toPlace?.lat !== 'number' || typeof toPlace?.lng !== 'number') return null;
+  if (!Number.isFinite(fromPlace?.lat) || !Number.isFinite(fromPlace?.lng)) return null;
+  if (!Number.isFinite(toPlace?.lat) || !Number.isFinite(toPlace?.lng)) return null;
   const miles = haversineMiles(
     { lat: fromPlace.lat, lng: fromPlace.lng },
     { lat: toPlace.lat, lng: toPlace.lng },
   );
+  if (!Number.isFinite(miles)) return null;
   const rawMinutes = Math.round((miles / 25) * 60);
   return Math.max(5, Math.round(rawMinutes / 5) * 5);
 }

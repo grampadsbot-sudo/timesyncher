@@ -17,6 +17,7 @@ import {
 } from '../apps/vacation-client/src/lib/starRatingModel.mjs';
 import {
   buildDayTimeline,
+  estimateTravelMinutes,
   mapPlacesForTimeline,
   parseClockToMinutes,
   parseDurationMinutes,
@@ -318,11 +319,17 @@ forAll('budgetModel tripPlanned is monotonic when a priced timeline thing is add
   assert.ok(after >= before, `before=${before} after=${after}`);
 });
 
-forAll('dayTimelineModel clock and duration parsers return null or non-negative numbers', (g) => g.pick([g.numeric, g.uni, g.scalar])(), (value) => {
+forAll('dayTimelineModel clock, duration and travel helpers return null or finite non-negative numbers', (g) => ({
+  value: g.pick([g.numeric, g.uni, g.scalar])(),
+  from: { lat: g.pick([g.float(-90, 90), g.weirdNumber(), g.scalar()]), lng: g.pick([g.float(-180, 180), g.weirdNumber(), g.scalar()]) },
+  to: { lat: g.pick([g.float(-90, 90), g.weirdNumber(), g.scalar()]), lng: g.pick([g.float(-180, 180), g.weirdNumber(), g.scalar()]) },
+}), ({ value, from, to }) => {
   const clock = parseClockToMinutes(value);
   assert.ok(clock === null || (Number.isInteger(clock) && clock >= 0), `clock=${clock}`);
   const duration = parseDurationMinutes(value);
-  assert.ok(duration === null || (typeof duration === 'number' && !Number.isNaN(duration) && duration >= 0), `duration=${duration}`);
+  assert.ok(duration === null || (Number.isFinite(duration) && duration >= 0), `duration=${duration}`);
+  const travel = estimateTravelMinutes(from, to);
+  assert.ok(travel === null || (Number.isFinite(travel) && travel >= 5), `travel=${travel}`);
 });
 
 forAll('dayTimelineModel builds well-formed timelines and map markers for malformed trips', genTrip, (trip) => {
@@ -338,7 +345,7 @@ forAll('dayTimelineModel builds well-formed timelines and map markers for malfor
       assert.ok(!ids.has(entry.id), `duplicate entry id ${entry.id}`);
       ids.add(entry.id);
       assert.ok(entry.startMin == null || Number.isFinite(entry.startMin), `startMin=${entry.startMin}`);
-      assert.ok(entry.durationMin == null || entry.durationMin >= 0, `durationMin=${entry.durationMin}`);
+      assert.ok(entry.durationMin == null || (Number.isFinite(entry.durationMin) && entry.durationMin >= 0), `durationMin=${entry.durationMin}`);
       if (entry.kind === 'travel') assert.ok(Number.isFinite(entry.travelMinutes) && entry.travelMinutes >= 0);
     }
     const markers = mapPlacesForTimeline(trip, entries);
@@ -356,10 +363,10 @@ forAll('listTabModel prices, tabs, filters and sorts are total and lossless', (g
   trip: genTrip(g),
   filters: { area: g.maybe(g.uni), type: g.maybe(g.uni) },
   sort: g.pick([undefined, null, {}, { key: 'price', dir: 'desc' }, { key: 'price', dir: 'asc' }, { key: 'name', dir: g.uni() }]),
-  raw: g.pick([g.numeric, g.uni])(),
+  raw: g.pick([g.numeric, g.uni, g.weirdNumber])(),
 }), ({ trip, filters, sort, raw }) => {
   const price = parsePrice(raw);
-  assert.ok(price === null || (typeof price === 'number' && !Number.isNaN(price) && price >= 0), `price=${price}`);
+  assert.ok(price === null || (Number.isFinite(price) && price >= 0), `price=${price}`);
   const ids = (list) => list.map((p) => String(p.id));
   const seen = LIST_TAB_IDS.flatMap((tab) => ids(placesForCategoryTab(trip, tab)));
   assert.deepEqual([...seen].sort(), ids(trip.places).sort());

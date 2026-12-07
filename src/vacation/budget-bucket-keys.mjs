@@ -20,7 +20,8 @@ function parseTargetRaw(raw) {
   if (raw === '' || raw === null || raw === undefined) return 0;
   const cleaned = String(raw).replace(/[^0-9.]/g, '');
   if (!cleaned) return 0;
-  return Math.round(Number(cleaned) || 0);
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? Math.round(parsed) : 0;
 }
 
 function legacyMiscTargetEntry(targets) {

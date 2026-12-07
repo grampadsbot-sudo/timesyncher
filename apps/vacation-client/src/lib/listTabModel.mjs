@@ -32,15 +32,20 @@ function sourceRecord(place, override) {
 
 export function parsePrice(value) {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value >= 0 ? value : null;
   const s = String(value).trim();
   if (!s) return null;
   const plain = s.match(/^([\d,]+(?:\.\d+)?)$/);
-  if (plain) return Number(plain[1].replace(/,/g, ''));
+  if (plain) {
+    const parsed = Number(plain[1].replace(/,/g, ''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
   const direct = Number(s.replace(/,/g, ''));
-  if (Number.isFinite(direct) && /^[\d.]/.test(s.replace(/,/g, ''))) return direct;
+  if (Number.isFinite(direct) && direct >= 0 && /^[\d.]/.test(s.replace(/,/g, ''))) return direct;
   const match = s.match(/\$\s*([\d,]+(?:\.\d+)?)/);
-  return match ? Number(match[1].replace(/,/g, '')) : null;
+  if (!match) return null;
+  const matched = Number(match[1].replace(/,/g, ''));
+  return Number.isFinite(matched) ? matched : null;
 }
 
 export function formatUsd(amount, currency = 'USD') {

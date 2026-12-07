@@ -37,7 +37,9 @@ function parseStoredRate(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
   const match = String(value).trim().match(/\$?\s*([0-9][0-9,]*(?:\.\d+)?)/);
-  return match ? Number(match[1].replace(/,/g, '')) : null;
+  if (!match) return null;
+  const parsed = Number(match[1].replace(/,/g, ''));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function thingBudgetAmount(place = {}, override = {}, category = '', shared = {}) {
@@ -65,5 +67,7 @@ export function thingBudgetAmount(place = {}, override = {}, category = '', shar
   let amount = unit;
   if (String(category).toLowerCase() === 'hotel' || /night/i.test(price)) amount *= stayDays(row);
   if (perPerson) amount *= thingPeople(place, override, shared);
-  return { amount: Math.round(amount), hasPrice: true, nightly: unit };
+  const rounded = Math.round(amount);
+  if (!Number.isFinite(rounded) || rounded < 0) return { amount: 0, hasPrice: false, nightly: null };
+  return { amount: rounded, hasPrice: true, nightly: unit };
 }
