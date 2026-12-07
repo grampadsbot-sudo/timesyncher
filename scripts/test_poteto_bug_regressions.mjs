@@ -4,8 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-test('initial and deferred chat replies store vacation copy and preserve the source link', async (t) => {
-  const { commitShippedRewrite, persistVacationAppOutboundReply } = await import('../src/vacation/reply-ship.mjs');
+async function openTranscriptFixture(t) {
   const pg = new PGlite();
   t.after(() => pg.close());
   await pg.exec(`
@@ -19,9 +18,19 @@ test('initial and deferred chat replies store vacation copy and preserve the sou
     );
     create table onboarding_sessions (id text primary key, metadata jsonb, updated_at timestamptz);
   `);
-  const db = async (strings, ...values) => (await pg.query(
+  return async (strings, ...values) => (await pg.query(
     strings.reduce((sql, part, index) => index ? `${sql}$${index}${part}` : part, ''), values,
   )).rows;
+}
+
+const chatOnlyHooks = {
+  recordCustomerThingNotes: async () => [],
+  publishIntakeShare: () => assert.fail('A chat-only turn must not publish a vacation website'),
+};
+
+test('initial and deferred chat replies store vacation copy and preserve the source link', async (t) => {
+  const { commitShippedRewrite, persistVacationAppOutboundReply } = await import('../src/vacation/reply-ship.mjs');
+  const db = await openTranscriptFixture(t);
   const tripId = 'fixture-vacation';
   const customerId = 'fixture-customer';
   const requestText = 'Could you help us plan a summer break?';
@@ -29,20 +38,15 @@ test('initial and deferred chat replies store vacation copy and preserve the sou
   const modelReply = `Your Trip and our other trips can start here: ${source}`;
   const expected = `Your Vacation and our other vacations can start here: ${source}`;
   const draft = { reply: modelReply, model: { quality: { judged: true, score: 4 } } };
-  const hooks = {
-    recordCustomerThingNotes: async () => [],
-    publishIntakeShare: () => assert.fail('A chat-only turn must not publish a vacation website'),
-  };
-
   const direct = await persistVacationAppOutboundReply({
     db, tripId, requestId: 'direct-reply', transcriptOwnerId: customerId,
     produced: { ...draft }, customerTurnIndex: 1, exchangeLatency: 1, sessionE2eMs: 1,
     classification: { ok: true, roster: [] }, jobFields: {}, requestText,
-    intakeThings: [], ...hooks,
+    intakeThings: [], ...chatOnlyHooks,
   });
   const rewritten = await commitShippedRewrite(db, { id: 'fixture-session', customer_id: customerId }, {
     tripId, requestId: 'deferred-rewrite', customerTurnIndex: 2, customerTurn: requestText,
-  }, { ...draft }, hooks);
+  }, { ...draft }, chatOnlyHooks);
 
   const transcript = await db`
     select body, payload->'liveTranscript'->>'text' as "transcriptText"
@@ -52,6 +56,21 @@ test('initial and deferred chat replies store vacation copy and preserve the sou
   assert.deepEqual([direct, rewritten].map(({ status, reply }) => ({ status, reply })), [
     { status: 'replied', reply: expected }, { status: 'replied', reply: expected },
   ]);
+});
+
+test('first intake ships the model reply without a scripted collaborator pitch', async (t) => {
+  const { persistVacationAppOutboundReply } = await import('../src/vacation/reply-ship.mjs');
+  const db = await openTranscriptFixture(t);
+  const reply = 'A weekend in Oslo sounds lovely. Where would you like to stay?';
+  const result = await persistVacationAppOutboundReply({
+    db, transcriptOwnerId: 'fixture-customer', tripId: 'fixture-vacation', requestId: 'fixture-intake',
+    firstIntake: true, customerTurnIndex: 1, exchangeLatency: 1, sessionE2eMs: 1,
+    requestText: 'I am thinking about a weekend in Oslo.',
+    classification: { ok: true, intake: true, roster: [] }, jobFields: {}, intakeThings: [],
+    produced: { reply, model: { quality: { judged: true, score: 4 } } }, ...chatOnlyHooks,
+  });
+  assert.deepEqual(await db`select body from transcript_turns where direction = 'outbound'`, [{ body: reply }]);
+  assert.equal(result.reply, reply);
 });
 
 test('a weekend vacation answers the dates and length goal', async () => {
