@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -91,4 +92,56 @@ test('review cards omit stars when the quoted scale conflicts with the saved rat
   assert.equal(conflict.review1, null);
   assert.equal(conflict.review1Rating, null);
   assert.ok(conflict.missingFields.includes('reviews'));
+});
+
+test('both keepsake layouts omit the map page for a day without mapped stops', async (t) => {
+  const { loadVkAdminPlaywright } = await import('./qa/vk-admin-playwright.mjs');
+  const { chromium } = loadVkAdminPlaywright();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const origin = new URL('http://keepsake.test');
+  const assetPaths = new Map([
+    ['/shared/fixture-vacation/journey', ['../shared-app.html', 'text/html']],
+    ['/assets/index-BKun7ofk.js', ['../public/assets/index-BKun7ofk.js', 'text/javascript']],
+    ['/assets/index-CbEHlMj6.css', ['../public/assets/index-CbEHlMj6.css', 'text/css']],
+  ]);
+  const assets = new Map(await Promise.all([...assetPaths].map(async ([pathname, [file, contentType]]) => [
+    pathname, { body: await readFile(new URL(file, import.meta.url)), contentType },
+  ])));
+  const category = { id: 3, name: 'Attraction' };
+  const place = { id: 201, trip_id: 1, name: 'Harbor Museum', category_id: category.id, category, lat: null, lng: null };
+  const payload = {
+    trip: { id: 1, title: 'Harbor Holiday', start_date: '2027-05-01', end_date: '2027-05-01', currency: 'USD' },
+    days: [{ id: 101, trip_id: 1, day_number: 1, date: '2027-05-01', title: '', notes: '' }],
+    assignments: { 101: [{ id: 301, day_id: 101, order_index: 0, place, notes: '' }] },
+    categories: [category], places: [place], permissions: { share_map: true },
+    budget: [], media: [], reservations: [], accommodations: [], packing: [], collab: [], dayNotes: {},
+    thingOverrides: { 'place:201': { timeline: true }, __keepsakePrintSettings: { maps: { 1: true } } },
+  };
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin.origin) return route.abort();
+    const pathname = url.pathname;
+    if (assets.has(pathname)) return route.fulfill(assets.get(pathname));
+    if (pathname === '/api/shared/fixture-vacation/') return route.fulfill({ json: payload });
+    if (pathname.startsWith('/api/')) return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const page = await context.newPage();
+  const emptyMapPages = {};
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    for (const [style, report] of [[1, 'keepsake'], [2, 'keepsake-style-2']]) {
+      const url = new URL('/shared/fixture-vacation/journey', origin);
+      url.search = new URLSearchParams({ style, printMode: 'report', pdfReport: report });
+      await page.goto(url.href);
+      const printout = page.locator('body[data-ae-print="1"]');
+      await printout.getByText(place.name, { exact: true }).first().waitFor({ timeout: 10000 });
+      const count = await printout.locator('[data-day-map-page]').count();
+      if (count) emptyMapPages[`Style ${style} at ${viewport.width}px`] = count;
+      assert.doesNotMatch(await printout.innerText(), /Map appears when the day has mapped itinerary stops/i);
+    }
+  }
+  assert.deepEqual(emptyMapPages, {}, 'days without mapped stops must not print empty map pages');
 });
