@@ -1,0 +1,14 @@
+[
+  {
+    "rule": "SERVER-NO-CLIENT-IMPORT",
+    "file": "src/vacation/budget-itinerary-places.mjs",
+    "symbol": "apps/vacation-client/src/lib/dayTimelineModel.mjs",
+    "note": "existing; ratchet only shrinks"
+  },
+  {
+    "rule": "SERVER-NO-CLIENT-IMPORT",
+    "file": "src/vacation/gate-b-budget-price-completeness.mjs",
+    "symbol": "apps/vacation-client/src/lib/budgetModel.mjs",
+    "note": "existing; ratchet only shrinks"
+  }
+]
