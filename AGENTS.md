@@ -1,65 +1,25 @@
-# TimeSyncher Vacation — agent contract
+# TimeSyncher Vacation — agent enforcement map
 
-Canonical Cursor Project / repo agent rules for this repository. Cloud agents inherit these from disk, not chat memory.
+Active repository rules are enforced by code and executed checks below. Prefer the single supported module or gate in each row; do not reimplement patterns locally.
 
-SoT: `bot-admin/messages/time-syncher/cursor-project-style-two-contract-20260916`
+| Rule | Mistake class | Enforced by |
+|------|----------------|-------------|
+| Patch only the existing Style-one (`Ae()` / `op()`) and Style-two (`Ae(true)` / `Mc()`) keepsake renderers (`src/vacation/keepsake-style2.mjs` `renderStyle2Html` stays quarantined); Keepsakes Config controls printed sections and maps, and days without mapped stops omit empty map pages in both styles. | Parallel third PDF/HTML template path, ignored Keepsakes Config switches, or empty day map pages | `src/vacation/trek-style2-bundle.mjs`, `src/vacation/keepsake-style2-handler.mjs`, `src/vacation/shared-trip-handler.mjs`, `src/vacation/keepsake-style2.mjs`, `scripts/test_keepsake_style2.mjs`, `scripts/test_poteto_bug_regressions.mjs` |
+| Saved Story is a flag on the Thing; Style-one and Style-two print code must embed bound Thing media (`places[].bound_media` / `/ts-thing-media`) as real image bytes (`printDataUrl`) and reject stub canvases. | Broken media placeholders or TREK color-card stubs in printed keepsake stories | `src/vacation/trek-style2-bundle.mjs`, `src/vacation/thing-media-bind.mjs`, `scripts/test_keepsake_style2.mjs`, `scripts/test_bind_thing_media.mjs` |
+| Zero non-directive comments in scoped source files under `src/`, `apps/`, `scripts/`, `routes/`, `api/`, and `.cursor/` (only tool directives and `.py`/`.sh` shebangs are allowed). | Stale prose comments, commented-out code, and workaround notes left in source | `scripts/check-no-comments.mjs`, `scripts/lib/comment-tools.mjs`, `scripts/test_check_no_comments.mjs`, `.github/workflows/evidence-secrets.yml` |
+| Keep new or edited files `<= 500` lines (`FILE-SIZE-500`), route LLM calls through `scripts/vacation-app-reply-rules.mjs` and search calls through `src/vacation/poi-search.mjs` or `src/vacation/place-search-geocode.mjs`, and add zero empty catches, floating promises, workaround comments, unused exports, or test-trip literals; `scripts/code-ratchet-baseline.json` only shrinks. | Monolithic files, silent `catch` blocks, unawaited promises, dead exports, leaked test-trip literals, or baseline growth | `scripts/check-code-ratchet.mjs`, `scripts/code-ratchet-baseline.json`, `scripts/test_check_code_ratchet.mjs`, `.github/workflows/evidence-secrets.yml` |
+| Product source and built bundles must not embed hardcoded place lists, coordinates, canned chat fallbacks, prompt customer names, unallowlisted or bare model IDs, Google Places or paid Foursquare endpoints, or un-sourced Things; `scripts/hardcoded-content-baseline.json` only shrinks. | Canned venue or dialog fallbacks, paid places API spend, banned model IDs, or hardcoded demo data in bundles | `scripts/check-hardcoded-content.mjs`, `scripts/scan-built-bundles.mjs`, `scripts/hardcoded-content-baseline.json`, `scripts/test_check_hardcoded_content.mjs`, `.github/workflows/evidence-secrets.yml` |
+| Runtime place search uses Foursquare OS Places and OpenStreetMap without live Brave Search API dependencies. | Reintroducing retired Brave runtime calls into search or research workers | `src/vacation/poi-search.mjs`, `src/vacation/place-search-geocode.mjs`, `scripts/test_vk_no_brave_runtime.mjs` |
+| Never commit secrets, session tokens, API keys, JWTs, or database URLs in `evidence/` or proof artifacts (including PDF text). | Leaked credentials or customer session tokens in QA proof artifacts | `scripts/check-evidence-secrets.mjs`, `scripts/test_evidence_secrets.mjs`, `.github/workflows/evidence-secrets.yml` |
+| Every Jev classification card maintains valid questions, labeled rows, and a passing evaluation gate via `scripts/eval-jev-cards.mjs`. | Classifier or prompt drift silently degrading Jev routing or relevance scores | `scripts/eval-jev-cards.mjs`, `scripts/jev-cards.mjs`, `.github/workflows/evidence-secrets.yml` |
+| `apps/vacation-client` must pass TypeScript `typecheck`, ESLint (`apps/vacation-client/eslint.config.js`: `react-hooks`, no `any`, no unused vars), and client unit tests. | React hook dependency bugs, `any` type leaks, or broken vacation-client UI logic | `apps/vacation-client/eslint.config.js`, `apps/vacation-client/package.json`, `apps/vacation-client/test/run-all.mjs`, `.github/workflows/evidence-secrets.yml` |
+| Preserve verified vacation behavior regressions: vacation wording without scripted collaborator pitches on first intake, weekend vacations satisfying the dates-and-length goal, omitting stars when rating scales conflict, and wrapping long event descriptions cleanly at 390px. | Reintroducing fixed intake copy, rating-scale, or mobile wrapping regressions | `src/vacation/reply-ship.mjs`, `src/vacation/vk-conversation-manager.mjs`, `src/vacation/thing-dossier-fields.mjs`, `scripts/test_poteto_bug_regressions.mjs` |
+| Register every new offline test in its own drop-in file under `scripts/offline-tests.d/` so `scripts/run-offline-tests.mjs` runs it in CI without parallel PR merge conflicts. | Merge conflicts on a shared test list or new offline tests skipped by CI | `scripts/run-offline-tests.mjs`, `scripts/lib/offline-test-list.mjs`, `scripts/offline-tests.d/`, `.github/workflows/evidence-secrets.yml` |
+| Every row in this `AGENTS.md` enforcement table cites real repo paths and at least one executed test or CI check (no prose-only enforcement). | Stale agent prose drifting away from real code and unexecuted test claims | `scripts/check-agents-map.mjs`, `scripts/test_check_agents_map.mjs`, `scripts/offline-tests.d/1343-agents_map.txt` |
 
-Hold certify. Thin routes Cursor. CoS talk front. Do not kick SCT/QA unless Thin explicitly orders it.
+## Irreducible judgment rules
 
-## Lean mode (Craig 2026-10-05 9:24 PM PT; binding)
-
-- One `composer-2.5` cloud agent per routine change. No extra agents, sub-agents or parallel reviewers.
-- One screenshot check per change, against Craig's approved baseline (`baselines/manifest.json`), at 390 and 1280 for the screens and states the change touches. One round per change; the baseline is the before.
-- pstack is opt-in. Don't load or run pstack (interrogate, blast-radius, any pstack reviewer) unless your task says `Hard fix cleared by dr eggbot: <PT time>`. When it runs, reviewers use Cursor models only per `.cursor/rules/pstack-models.mdc` (every role `inherit-parent`; never claude-opus*, gpt-* or another non-Cursor model).
-- CI failed? Don't rerun, restart or re-trigger it and don't push guess fixes. Report the failing check (run id, job, first error) and wait for one targeted fix.
-- Steers you get are short and scoped. Do the one change asked, then report.
-- Full process: GBrain `skills/tsv-engineer-pr-process/skill`.
-
-## PERMANENT INVARIANT — Saved-story Thing media (in product print code)
-
-SoTs: `bot-admin/messages/time-syncher/saved-story-media-in-print-code-20260916`, `bot-admin/messages/time-syncher/saved-story-flag-on-thing-20260916`
-
-Saved Story is a **flag on the Thing** (no separate Story entity). Style one `Ae()` / `fs()` and Style two `Ae(true)` print code MUST always embed that Thing’s bound media (`places[].bound_media`, `fo()`, `/ts-thing-media`) as **actual image bytes** (`printDataUrl` / `data:image/jpeg`) in `src/vacation/trek-style2-bundle.mjs` (`fo()` bound_media-only when present, `Kl()`/`Ba()` printDataUrl-first, `So()` data: pass-through, `_se()` drops 1024²@3071B TREK stubs). Cursor chat/project memory is not a substitute. Placeholders while those URLs 200 = FAIL.
-
-## FIVE HARD RULES (verbatim)
-
-1. One Style-one + one Style-two renderer only — patch those existing product files; any new parallel export/print/PDF template path = FAIL.
-2. Keepsakes→Config is law — maps/sections print only when Config ON; OFF ⇒ omit; ignoring Config = FAIL.
-3. Golden bars re-PASS together after every change: centered Style-two itinerary; Style-one left when Style one; two-col Saved Stories + media; summary-before-story; end-of-book all-things continuous lists (no orphan category page-break); top margin; two-col logo+summary; Config maps; live HH when in set. Next candidate delivers BOTH Style one AND Style two.
-4. No Cursor self-proof — Keepsake QA live+PDF only.
-5. Load GBrain first — SoT pages + get_page skills/keepsake-qa/skill and skills/timesyncher-vacation-verification/skill. Load pstack only for a hard fix dr eggbot cleared (lean mode). Feature Map entry required for any UI claim.
-
-## GBrain SoTs to load first
-
-- `bot-admin/messages/time-syncher/repeatable-style-two-no-regress-20260915`
-- `bot-admin/messages/time-syncher/style-one-two-use-existing-renderer-20260910`
-- `bot-admin/messages/time-syncher/style-2-craig-config-maps-both-styles-20260916`
-- `bot-admin/messages/time-syncher/cursor-pstack-compliance-20260916`
-- `bot-admin/messages/time-syncher/style-2-qa-fail-55ca70b-20260916`
-- `bot-admin/messages/time-syncher/style-2-craig-fail-55ca70b-margin-maps-allthings-20260916`
-- `bot-admin/messages/time-syncher/style-2-craig-fail-55ca70b-no-category-pagebreak-20260916`
-- `bot-admin/messages/time-syncher/style-2-craig-fail-bed0620-20260916`
-- `bot-admin/messages/time-syncher/style-2-qa-fail-b396b63-20260916`
-- `bot-admin/messages/time-syncher/saved-story-flag-on-thing-20260916`
-- `bot-admin/messages/time-syncher/saved-story-media-in-print-code-20260916`
-- `skills/keepsake-qa/skill`
-- `skills/tsv-engineer-pr-process/skill`
-
-Feature Map (behavior inventory SoT): `features/README.md`. A UI claim without a Feature Map entry is incomplete.
-
-## Existing product renderers (only)
-
-| Layout | Product function | Staging print path |
-| --- | --- | --- |
-| Style one | TREK `Ae()` days via `op()` (left itinerary) + Config `so()` maps | `/shared/{token}/journey?style=1&printMode=report&pdfReport=keepsake` |
-| Style two | TREK `Ae(true)` days via `Mc()` (centered) + Config `so()`/`xa()` maps | `/shared/{token}/journey?style=2&printMode=report&pdfReport=keepsake-style-2` |
-
-Patch `src/vacation/trek-style2-bundle.mjs`. Do not invent a third HTML/PDF book. Quarantined non-export: `src/vacation/keepsake-style2.mjs` `renderStyle2Html`.
-
-## Verification lever before layout churn
-
-1. Load `timesyncher-vacation-verification` and the approved baseline for the screens you touch. Load `pstack` only for a hard fix dr eggbot cleared (lean mode).
-2. Run `npm run test:keepsake-style2` (and related vacation tests touched by the change).
-3. File GBrain receipts. Cursor cloud output is not authority until filed and Keepsake QA live+PDF decides.
-
-Always-applied Cursor rule: `.cursor/rules/style-two-keepsake-contract.mdc`
+- **Feature Map**: Check and update `features/README.md` (and the relevant `features/` file) when making UI behavior claims; do not invent UI controls not present in the live app.
+- **pstack opt-in**: Do not load or run pstack unless your task explicitly clears it; when running pstack, keep role model settings aligned with `.cursor/rules/pstack-models.mdc`.
+- **CI failures**: When CI fails, inspect the failing job and first error and apply one targeted fix instead of blindly re-triggering or pushing guess commits.
+- **Test changes**: Modify existing tests only when intended behavior changed, and list every changed test and reason in the PR body.
