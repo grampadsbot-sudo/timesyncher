@@ -79,6 +79,7 @@ function entry(rule, file, symbol) {
 }
 
 try {
+  assert.equal(BASELINE_REL, 'scripts/import-boundaries-allowlist.json');
   assert.deepEqual(RULE_IDS, [
     'BROWSER-NO-SERVER-IMPORT',
     'NO-QUARANTINED-KEEPSAKE-STYLE2',

@@ -4,7 +4,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BASELINE_REL = 'scripts/import-boundaries-baseline.json';
+export const BASELINE_REL = 'scripts/import-boundaries-allowlist.json';
 export const BASELINE_NOTE = 'existing; ratchet only shrinks';
 export const RULE_IDS = [
   'BROWSER-NO-SERVER-IMPORT',
