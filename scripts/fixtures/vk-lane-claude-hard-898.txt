@@ -11,10 +11,11 @@ if [ "$LANE" = "claude-ubuntu" ]; then
 fi
 --- model-allow ---
 if [ "$LANE" = "claude-ubuntu" ]; then
-  case "$MODEL" in
-    claude-opus-5-5|claude-fable-5-2) ;;
-    *) write_early_refuse "claude model must be subscription opus/fable not $MODEL" ;;
-  esac
+  _claude_ok=0
+  for _cm in $CAT_CLAUDE_ALLOWED; do
+    [ "$MODEL" = "$_cm" ] && _claude_ok=1
+  done
+  [ "$_claude_ok" = 1 ] || write_early_refuse "claude model must be subscription opus/fable not $MODEL"
 fi
 --- gatefix ---
   if [ "$LANE" = "claude-ubuntu" ] && [ -n "${HARD_MODEL:-}" ]; then MODEL="$HARD_MODEL"; EFFORT="${HARD_EFFORT:-high}"; export VK_HARD_ROUND=1; echo "$(ts) HARD-ESCALATE $LANE $TAG gatefix model=$MODEL effort=$EFFORT" | tee -a "$LOG"; fi

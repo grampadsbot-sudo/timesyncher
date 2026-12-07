@@ -80,7 +80,9 @@ assert.deepEqual(chunks.map((c) => c.name), ['hard-start', 'model-allow', 'gatef
 for (const chunk of chunks) assert.ok(chunk.body.length > 40, `empty fixture section ${chunk.name}`);
 assertOrder(fixture, chunks, 'fixture');
 assert.match(chunks[0].body, /write_early_refuse "claude hard round needs hard_model in lanes.json"/);
-assert.match(chunks[1].body, /claude-opus-5-5\|claude-fable-5-2/);
+assert.match(chunks[1].body, /for _cm in \$CAT_CLAUDE_ALLOWED; do/);
+assert.match(chunks[1].body, /\[ "\$MODEL" = "\$_cm" \] && _claude_ok=1/);
+assert.match(chunks[1].body, /\[ "\$_claude_ok" = 1 \] \|\| write_early_refuse "claude model must be subscription opus\/fable not \$MODEL"/);
 assert.match(chunks[2].body, /HARD-ESCALATE \$LANE \$TAG gatefix/);
 assert.match(chunks[3].body, /HARD-ESCALATE \$LANE \$TAG rowfix/);
 assert.equal(fixture.includes('--publish-now'), false, 'fixture is the claude hard-round excerpts only');
