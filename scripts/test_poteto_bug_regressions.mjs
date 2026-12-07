@@ -94,46 +94,52 @@ test('review cards omit stars when the quoted scale conflicts with the saved rat
   assert.ok(conflict.missingFields.includes('reviews'));
 });
 
-test('both keepsake layouts omit the map page for a day without mapped stops', async (t) => {
+async function openSharedFixture(t, place) {
   const { loadVkAdminPlaywright } = await import('./qa/vk-admin-playwright.mjs');
   const { chromium } = loadVkAdminPlaywright();
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  const origin = new URL('http://keepsake.test');
+  const origin = new URL('http://vacation.test');
+  const vacationPath = '/shared/fixture-vacation/';
+  const sharedApiPath = `/api${vacationPath}`;
   const assetPaths = new Map([
-    ['/shared/fixture-vacation/journey', ['../shared-app.html', 'text/html']],
+    [vacationPath, ['../shared-app.html', 'text/html']],
     ['/assets/index-BKun7ofk.js', ['../public/assets/index-BKun7ofk.js', 'text/javascript']],
     ['/assets/index-CbEHlMj6.css', ['../public/assets/index-CbEHlMj6.css', 'text/css']],
   ]);
   const assets = new Map(await Promise.all([...assetPaths].map(async ([pathname, [file, contentType]]) => [
     pathname, { body: await readFile(new URL(file, import.meta.url)), contentType },
   ])));
-  const category = { id: 3, name: 'Attraction' };
-  const place = { id: 201, trip_id: 1, name: 'Harbor Museum', category_id: category.id, category, lat: null, lng: null };
   const payload = {
     trip: { id: 1, title: 'Harbor Holiday', start_date: '2027-05-01', end_date: '2027-05-01', currency: 'USD' },
     days: [{ id: 101, trip_id: 1, day_number: 1, date: '2027-05-01', title: '', notes: '' }],
     assignments: { 101: [{ id: 301, day_id: 101, order_index: 0, place, notes: '' }] },
-    categories: [category], places: [place], permissions: { share_map: true },
+    categories: [place.category], places: [place], permissions: { share_map: true },
     budget: [], media: [], reservations: [], accommodations: [], packing: [], collab: [], dayNotes: {},
-    thingOverrides: { 'place:201': { timeline: true }, __keepsakePrintSettings: { maps: { 1: true } } },
+    thingOverrides: { [`place:${place.id}`]: { timeline: true, summary: place.description }, __keepsakePrintSettings: { maps: { 1: true } } },
   };
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin.origin) return route.abort();
-    const pathname = url.pathname;
+    const pathname = url.pathname === `${vacationPath}journey` ? vacationPath : url.pathname;
     if (assets.has(pathname)) return route.fulfill(assets.get(pathname));
-    if (pathname === '/api/shared/fixture-vacation/') return route.fulfill({ json: payload });
+    if (pathname === sharedApiPath || `${pathname}/` === sharedApiPath) return route.fulfill({ json: payload });
     if (pathname.startsWith('/api/')) return route.fulfill({ json: { ok: true } });
     return route.fulfill({ status: 404, body: '' });
   });
-  const page = await context.newPage();
+  return { page: await context.newPage(), vacation: new URL(vacationPath, origin) };
+}
+
+test('both keepsake layouts omit the map page for a day without mapped stops', async (t) => {
+  const category = { id: 3, name: 'Attraction' };
+  const place = { id: 201, trip_id: 1, name: 'Harbor Museum', category_id: category.id, category, lat: null, lng: null };
+  const { page, vacation } = await openSharedFixture(t, place);
   const emptyMapPages = {};
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport);
     for (const [style, report] of [[1, 'keepsake'], [2, 'keepsake-style-2']]) {
-      const url = new URL('/shared/fixture-vacation/journey', origin);
+      const url = new URL('journey', vacation);
       url.search = new URLSearchParams({ style, printMode: 'report', pdfReport: report });
       await page.goto(url.href);
       const printout = page.locator('body[data-ae-print="1"]');
@@ -144,4 +150,28 @@ test('both keepsake layouts omit the map page for a day without mapped stops', a
     }
   }
   assert.deepEqual(emptyMapPages, {}, 'days without mapped stops must not print empty map pages');
+});
+
+test('long event descriptions wrap inside the shared list at 390 pixels', async (t) => {
+  const category = { id: 3, name: 'Event' };
+  const description = 'Follow the harbor lanterns from the ferry through the market and into the courtyard before sunset.';
+  const place = { id: 201, trip_id: 1, name: 'Harbor Lantern Concert', category_id: category.id, category, description };
+  const { page, vacation } = await openSharedFixture(t, place);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(vacation.href);
+  await page.getByRole('button', { name: 'The Rest', exact: true }).click({ timeout: 10000 });
+  const summary = page.getByText(description, { exact: true });
+  await summary.waitFor({ timeout: 10000 });
+  const geometry = await summary.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const lines = [...range.getClientRects()];
+    const box = element.closest('li').getBoundingClientRect();
+    return {
+      lineCount: new Set(lines.map(({ top }) => top)).size,
+      fits: lines.every(({ left, right }) => left >= box.left - 1 && right <= Math.min(box.right, innerWidth) + 1),
+    };
+  });
+  assert.ok(geometry.lineCount > 1, 'the description should occupy multiple visible lines');
+  assert.equal(geometry.fits, true, 'description text should stay inside the row and viewport');
 });
