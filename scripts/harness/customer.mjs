@@ -14,6 +14,7 @@ import { extractLegacyDlrComparison } from '../customer_suite/ssr/aggregate.mjs'
 import { recordDialogPdfStatus } from '../customer_suite/ssr/dialog-hook.mjs';
 import { createHarnessSsrHook } from '../customer_suite/ssr/hooks.mjs';
 import { itineraryMeasurement, itineraryStoredCheck } from './itinerary-evidence.mjs';
+import { formatDatabaseError } from '../../src/vacation/db-fetch.mjs';
 
 function mergeWall(rows, timings) {
   const byN = new Map((timings || []).map((row) => [row.n, row.wall_ms]));
@@ -112,6 +113,9 @@ export async function runCustomer(story, options) {
       if (played.dialogRefused) gaps = [...new Set([...gaps, 'dialog-renderer-refused'])];
       if (played.dialogRefused && !reason) reason = 'dialog-renderer-refused';
       checks = artifactChecks(played);
+      if (reason === 'harness-error' && played.detail) {
+        checks.push({ id: 'harness-error', pass: false, detail: redactUrls(redactText(played.detail, secrets)), artifact: '' });
+      }
       if (played.replacementError) {
         checks.push({ id: 'prior-vacation-snapshot', pass: false, detail: played.replacementError, artifact: '' });
       }
@@ -122,7 +126,7 @@ export async function runCustomer(story, options) {
     }
   } catch (error) {
     reason = reason || 'harness-error';
-    checks.push({ id: 'harness-error', pass: false, detail: redactText(error?.message || error, secrets), artifact: '' });
+    checks.push({ id: 'harness-error', pass: false, detail: redactUrls(redactText(formatDatabaseError(error, { secrets }), secrets)), artifact: '' });
   }
   if (replyBackend === 'trip_state') {
     const check = itineraryStoredCheck(played, options.env);
@@ -164,7 +168,7 @@ export async function runCustomer(story, options) {
     try {
       cleanup = await options.cleanup(tag, { outDir: options.outDir });
     } catch (error) {
-      cleanup = { deleted: {}, remaining: null, error: redactText(error?.message || error, secrets) };
+      cleanup = { deleted: {}, remaining: null, error: redactUrls(redactText(formatDatabaseError(error, { secrets }), secrets)) };
     }
   }
   checks.push({

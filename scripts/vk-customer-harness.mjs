@@ -110,5 +110,12 @@ const result = await runWave(stories, {
   ...(ssrHook ? { ssrHook } : {}),
 });
 const failed = result.cards.some((card) => card.verdict !== 'PASS');
+for (const card of result.cards) {
+  if (card.verdict === 'FAIL' && card.reason === 'harness-error') {
+    const checkDetail = (card.checks || []).find((row) => row.id === 'harness-error')?.detail || '';
+    const detail = checkDetail || card.cleanup?.error || 'harness-error';
+    process.stderr.write(`Error: ${detail}\n`);
+  }
+}
 process.stdout.write(`${JSON.stringify({ run_id: runId, stories: result.cards.length, failed })}\n`);
 process.exit(failed ? 1 : 0);
