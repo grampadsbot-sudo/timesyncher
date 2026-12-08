@@ -247,8 +247,18 @@ export function KeepsakeDailyPage({
 
 export function KeepsakeLogoFooter() {
   return (
-    <p className="tsv-keepsake-brand-logo print-brand pdf-final-logo" data-last-page-logo="1">
-      Vacay Keepsake ⌛ Vacation
+    <p className="print-brand pdf-final-logo" data-last-page-logo="1" style={{ display: 'flex', justifyContent: 'center', margin: '16px 0' }}>
+      <span className="vk-wordmark compact" role="img" aria-label="Vacay Keepsake" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: '#192420' }}>
+        <img className="vk-wordmark-icon vk-book-logo" src="/brand/vk-icon.svg" alt="" width={26} height={28} />
+        <span className="vk-wordmark-text" style={{ display: 'flex', flexDirection: 'column', lineHeight: 1, textAlign: 'left' }}>
+          <span className="vk-wordmark-name vk-print-wordmark" style={{ fontFamily: 'Literata, Georgia, serif', fontSize: 19, fontWeight: 500, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
+            vacay <em style={{ fontStyle: 'italic', fontWeight: 400 }}>keepsake</em>
+          </span>
+          <span className="vk-wordmark-tag" style={{ display: 'block', marginTop: 3, fontFamily: '"Source Sans 3", Arial, sans-serif', fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#41504A', whiteSpace: 'nowrap' }}>
+            The art of remembering
+          </span>
+        </span>
+      </span>
     </p>
   );
 }

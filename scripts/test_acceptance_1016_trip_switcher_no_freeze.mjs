@@ -235,8 +235,8 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'not found' });
     }
   }
-  if (pathname === '/brand/vk-book-logo.svg') {
-    const file = await readFile(path.join(root, 'public/brand/vk-book-logo.svg'));
+  if (pathname === '/brand/vk-icon.svg') {
+    const file = await readFile(path.join(root, 'public/brand/vk-icon.svg'));
     return sendText(res, 200, file, 'image/svg+xml');
   }
   if (pathname.startsWith('/api/')) return sendJson(res, 200, { ok: true });

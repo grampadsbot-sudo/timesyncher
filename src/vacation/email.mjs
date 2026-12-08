@@ -1,4 +1,5 @@
 import { collaboratorEulaAcceptUrl, loadCollaboratorInviteForEmail } from './collaborators.mjs';
+import { vkEmailLockupHtml } from './vk-brand-lockup.mjs';
 import { vacationAppLink } from './onboarding.mjs';
 import { publicTripUrl, webAccessAcceptUrl } from './web-access.mjs';
 
@@ -61,6 +62,7 @@ export function purchaseEmail({ contact, sessionToken = '', token = '', tripId =
   const htmlBody = `<!doctype html>
 <html><body style="margin:0;background:#050505;color:#fffaf0;font-family:Arial,sans-serif">
   <div style="max-width:640px;margin:0 auto;padding:28px">
+    ${vkEmailLockupHtml(env)}
     <h1 style="color:#f5d37b">Your Vacay Keepsake purchase is confirmed</h1>
     <p>Hi ${name},</p>
     <p>Your Vacay Keepsake purchase is confirmed. Click the link in this email to open Vacay Keepsake.</p>
@@ -141,6 +143,7 @@ export function collaboratorInviteEmail({ contact, invite, token, acceptUrl = ''
   const htmlBody = `<!doctype html>
 <html><body style="margin:0;background:#050505;color:#fffaf0;font-family:Arial,sans-serif">
   <div style="max-width:640px;margin:0 auto;padding:28px">
+    ${vkEmailLockupHtml(env)}
     <h1 style="color:#f5d37b">${htmlTitle}</h1>
     <p>${greeting}</p>
     <p>${htmlLead}</p>
@@ -180,6 +183,7 @@ export function webEditorInviteEmail({ grant, token, env = process.env }) {
   const htmlBody = `<!doctype html>
 <html><body style="margin:0;background:#050505;color:#fffaf0;font-family:Arial,sans-serif">
   <div style="max-width:640px;margin:0 auto;padding:28px">
+    ${vkEmailLockupHtml(env)}
     <h1 style="color:#f5d37b">You can edit ${tripTitle}</h1>
     <p>Hi ${name},</p>
     <p>${owner} approved this email address to edit <strong>${tripTitle}</strong> on the Vacay Keepsake website.</p>

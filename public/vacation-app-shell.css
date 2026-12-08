@@ -222,17 +222,12 @@
 }
 @media (max-width: 480px) {
   .topbar .vk-app-brand { max-width: 58%; }
-  .topbar .vk-app-brand small,
-  .topbar .vk-app-brand .wordmark small {
-    visibility: hidden;
-    position: absolute;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+  .topbar .vk-app-brand .vk-wordmark-tag {
+    display: none;
   }
   #appHeader.topbar { gap: 6px; }
-  .topbar .vk-app-brand .vk-print-wordmark { font-size: 14px; }
+  .topbar .vk-app-brand .vk-wordmark-name,
+  .topbar .vk-app-brand .vk-print-wordmark { font-size: 19px; }
   .topbar .vacation-dropdown { max-width: none; flex: 0 0 auto; }
   .topbar .trip-button { padding: 7px 8px; gap: 4px; }
   .topbar .trip-button .trip-trigger-title { font-size: 14px; }
