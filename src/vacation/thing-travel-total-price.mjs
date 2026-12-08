@@ -5,11 +5,14 @@ function positive(value) {
 
 function parseMoney(value) {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
   const s = String(value).trim();
   if (!s) return null;
   const plain = s.match(/^([\d,]+(?:\.\d+)?)$/);
-  if (plain) return Number(plain[1].replace(/,/g, ''));
+  if (plain) {
+    const parsed = Number(plain[1].replace(/,/g, ''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
   const direct = Number(s.replace(/[^0-9.]/g, ''));
   if (Number.isFinite(direct) && direct > 0) return direct;
   return null;
@@ -72,25 +75,32 @@ export function thingTravelTotalPrice(place = {}, override = {}, category = '', 
 
   if (cat === 'car') {
     const amount = storedTotalFromFields(place, override) ?? parseMoney(row.price ?? place.price);
-    if (amount == null) return { amount: 0, label: '', estimated: false, hasPrice: false };
-    const body = `$${Math.round(amount).toLocaleString('en-US')}`;
-    return { amount: Math.round(amount), label: `${body} total`, estimated: false, hasPrice: true };
+    const rounded = amount == null ? null : Math.round(amount);
+    if (rounded == null || !Number.isFinite(rounded) || rounded < 0) {
+      return { amount: 0, label: '', estimated: false, hasPrice: false };
+    }
+    const body = `$${rounded.toLocaleString('en-US')}`;
+    return { amount: rounded, label: `${body} total`, estimated: false, hasPrice: true };
   }
 
   if (cat === 'hotel') {
     if (row.priceIsTotal === true) {
       const amount = parseMoney(row.price ?? place.price);
-      if (amount == null) return { amount: 0, label: '', estimated: false, hasPrice: false };
-      const body = `$${Math.round(amount).toLocaleString('en-US')}`;
-      return { amount: Math.round(amount), label: `${body} total`, estimated: false, hasPrice: true };
+      const rounded = amount == null ? null : Math.round(amount);
+      if (rounded == null || !Number.isFinite(rounded) || rounded < 0) {
+        return { amount: 0, label: '', estimated: false, hasPrice: false };
+      }
+      const body = `$${rounded.toLocaleString('en-US')}`;
+      return { amount: rounded, label: `${body} total`, estimated: false, hasPrice: true };
     }
     const fromBudget = budgetTotalForPlace(shared, id);
     const fromFields = storedTotalFromFields(place, override);
     const realTotal = fromBudget ?? fromFields;
-    if (realTotal != null) {
-      const body = `$${Math.round(realTotal).toLocaleString('en-US')}`;
+    const realRounded = realTotal == null ? null : Math.round(realTotal);
+    if (realRounded != null && Number.isFinite(realRounded) && realRounded >= 0) {
+      const body = `$${realRounded.toLocaleString('en-US')}`;
       return {
-        amount: Math.round(realTotal),
+        amount: realRounded,
         label: `${body} total`,
         estimated: false,
         hasPrice: true,
@@ -100,6 +110,9 @@ export function thingTravelTotalPrice(place = {}, override = {}, category = '', 
     if (rate == null) return { amount: 0, label: '', estimated: false, hasPrice: false };
     const nights = hotelNightCount(place, override, shared.trip || shared);
     const amount = Math.round(rate * nights * 1.2);
+    if (!Number.isFinite(amount) || amount < 0) {
+      return { amount: 0, label: '', estimated: false, hasPrice: false };
+    }
     const body = `$${amount.toLocaleString('en-US')}`;
     return { amount, label: `${body} est. total`, estimated: true, hasPrice: true };
   }
