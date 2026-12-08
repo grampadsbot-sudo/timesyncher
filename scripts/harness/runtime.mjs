@@ -23,6 +23,7 @@ import { createLiveSsrHarness, primeLiveSsr } from './live-ssr-harness.mjs';
 import { finishMeasuredPlay } from './outcomes.mjs';
 import { finishArtifactReport, liveFinishReason, writeFinishArtifacts } from './finish-artifacts.mjs';
 import { recordStoppedPlay } from './stopped-play.mjs';
+import { formatDatabaseError } from '../../src/vacation/db-fetch.mjs';
 
 export { writeOutcomes } from './outcomes.mjs';
 
@@ -93,7 +94,7 @@ export async function playWithAdminArtifacts({ origin, token, tripId, outDir, se
   try {
     played = await play(afterCustomerTurn);
   } catch (error) {
-    played = { reason: 'harness-error', detail: redactUrls(redactText(error?.message || error, secrets)) };
+    played = { reason: 'harness-error', detail: redactUrls(redactText(formatDatabaseError(error, { secrets }), secrets)) };
   } finally {
     if (measure) played = { ...played, ...await measure(played?.tripId) };
     await capture.flush((n, error) => {

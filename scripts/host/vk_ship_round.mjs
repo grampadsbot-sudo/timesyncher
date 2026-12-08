@@ -4,23 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyMissingScorecard, dryRunId, ensureMediaBindDeployed, ensureShipRepoDeps, harnessEnvSkipped, loadStagingDatabaseUrl, markEnvBlocked } from './vk_ship_dry_env.mjs';
+import { preflightStagingDatabase, recordHarnessErrorDetails } from './vk_ship_harness_error.mjs';
 import { mergeOrder, mergePull, noteMergeFailure, rebaseOntoVk } from './vk_ship_merge.mjs';
-import {
-  BOOTSTRAP_PULLS,
-  applyDryRunCard,
-  blockedTarget,
-  bootstrapDryText,
-  doorbellReasons,
-  dryRunRecorded,
-  errorStateHash,
-  formatDry,
-  needsLiveDryRun,
-  planCycle,
-  planPull, rememberCustomerCost, runPyFailure,
-  scrub,
-  stampRound,
-  tipLiveRecord,
-} from './vk_ship_round_core.mjs';
+import { BOOTSTRAP_PULLS, applyDryRunCard, blockedTarget, bootstrapDryText, doorbellReasons, dryRunRecorded, errorStateHash, formatDry, needsLiveDryRun, planCycle, planPull, rememberCustomerCost, runPyFailure, scrub, stampRound, tipLiveRecord } from './vk_ship_round_core.mjs';
 import { dryRunQuotaGate, readDryRunKeyQuota } from './vk_ship_key_quota.mjs';
 
 const dry = process.argv.includes('--dry');
@@ -224,14 +210,21 @@ async function runHarness(round, runId, sha) { if (typeof runId !== 'string' || 
   }
   if (loaded.url.length > 6) secrets.push(loaded.url); if (ready.token) secrets.push(ready.token);
   const quota = await readDryRunKeyQuota({ env: process.env, roots, fetchImpl: fetch }); if (quota.secret) secrets.push(quota.secret); const gate = dryRunQuotaGate(quota, readState().perCustomerUsd); if (gate.skip) { if (quota.block) round.errors.push(gate.reason); round.dryRun = markEnvBlocked(round.dryRun, sha, runId, gate.reason); return; }
+  const dbCheck = await preflightStagingDatabase({ databaseUrl: loaded.url, repo: repoDir(), secrets });
+  if (!dbCheck.ok) { log(dbCheck.reason); round.dryRun = markEnvBlocked(round.dryRun, sha, runId, dbCheck.reason); return; }
   const out = path.join(root, 'harness-runs');
   const run = spawnSync('node', ['scripts/vk-customer-harness.mjs', '--story', 'scripts/fixtures/harness/story-dry-run.json', '--run-id', runId, '--out-root', out], { cwd: repoDir(), encoding: 'utf8', env: { ...process.env, DATABASE_URL: loaded.url, NEON_DATABASE_URL: loaded.url, TIMESYNCHER_MEDIA_BIND_TOKEN: ready.token, HARNESS_LIVE: '1' } });
   const output = scrub(`${run.stderr || ''}\n${run.stdout || ''}`, secrets);
   if (harnessEnvSkipped(output)) { round.dryRun = markEnvBlocked(round.dryRun, sha, runId); return; }
-  const cardPath = path.join(out, typeof runId === 'string' && runId ? runId : (() => { throw new Error('dry-run missing runId'); })(), 'dry-run', 'scorecard.json');
+  const runDir = path.join(out, typeof runId === 'string' && runId ? runId : (() => { throw new Error('dry-run missing runId'); })());
+  const cardPath = path.join(runDir, 'dry-run', 'scorecard.json');
   round.dryRun = { ...round.dryRun, ran: true, blockedEnv: false, sha, id: runId };
+  let card = null;
   if (!fs.existsSync(cardPath)) applyMissingScorecard(round, scrub(output, secrets));
-  else applyDryRunCard(round, JSON.parse(fs.readFileSync(cardPath, 'utf8')));
+  else { card = JSON.parse(fs.readFileSync(cardPath, 'utf8')); applyDryRunCard(round, card); }
+  if (round.dryRun.verdict === 'FAIL' && round.dryRun.reason === 'harness-error') {
+    recordHarnessErrorDetails(round, { card, output, runDir, secrets });
+  }
 }
 
 async function perform(action, round) {
@@ -383,8 +376,8 @@ async function ring(reasons, detail) {
 }
 
 function ringDetail(round) {
-  if (round.dryRun?.blockedEnv) return 'blocked: env';
-  if (round.dryRun?.ran) return `verdict ${round.dryRun.verdict || 'FAIL'}`;
+  if (round.dryRun?.blockedEnv) return round.dryRun.reason || 'blocked: env';
+  if (round.dryRun?.ran) return round.dryRun.reason_detail ? `verdict ${round.dryRun.verdict || 'FAIL'}: ${round.dryRun.reason_detail}` : `verdict ${round.dryRun.verdict || 'FAIL'}`;
   return round.errors[0] || round.dryRun?.reason || (round.needsRebase || []).map((row) => row.file).join(',');
 }
 function publish(round, state, stamp) {
@@ -401,6 +394,8 @@ function publish(round, state, stamp) {
     ...state,
     lastDrySha: dryRunRecorded(round.dryRun) ? round.dryRun.sha : state.lastDrySha, perCustomerUsd: rememberCustomerCost(state.perCustomerUsd, round.dryRun),
     reason: round.dryRun?.blockedEnv ? (round.dryRun.reason || 'blocked: env') : (dryRunRecorded(round.dryRun) ? round.dryRun.reason : state.reason),
+    reason_detail: round.dryRun?.blockedEnv ? '' : (dryRunRecorded(round.dryRun) ? (round.dryRun.reason_detail || '') : (state.reason_detail || '')),
+    error_tail: round.dryRun?.blockedEnv ? '' : (dryRunRecorded(round.dryRun) ? (round.dryRun.error_tail || '') : (state.error_tail || '')),
     error: round.errors.join('|'),
     errorHash: errorStateHash(round.errors, round.heads),
     rebase: { ...(state.rebase || {}), ...Object.fromEntries(round.needsRebase.map((row) => [String(row.pr), row.file])) },

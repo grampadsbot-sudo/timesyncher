@@ -5,6 +5,7 @@ import { sumUsageUsd } from './cost.mjs';
 import { countPlanningAgreementTurns, itineraryMeasurement, measureItemStorage, measureStoredItinerary } from './itinerary-evidence.mjs';
 import { measureInitialBuild } from './initial-build.mjs';
 import { redactText } from './redact.mjs';
+import { formatDatabaseError } from '../../src/vacation/db-fetch.mjs';
 
 function rescuedTimeoutsSummary(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
@@ -41,6 +42,7 @@ export function writeOutcomes(outDir, payload) {
       customerTurnCount: Number(payload?.customerTurnCount) || turns.filter((turn) => turn.role === 'customer').length,
       hitTurnCap: payload?.hitTurnCap === true,
       reason: payload?.reason || '',
+      ...(payload?.detail ? { detail: String(payload.detail) } : {}),
       ...(payload?.exchange?.post_status === 502 ? { turn_http: payload.exchange } : {}),
       planningFallbacks: { count: Number(rawFallbacks.count) || fallbackTurns.length, turns: fallbackTurns },
       rescuedTimeouts: rescuedTimeoutsSummary(payload?.rescuedTimeouts),
@@ -82,7 +84,7 @@ export async function finishMeasuredPlay({ db, connect, tag, outDir, secrets, pl
     if (connect) db = await connect();
     played = await play({ db, rememberTrip, measure });
   } catch (error) {
-    played = { reason: 'harness-error', detail: redactUrls(redactText(error?.message || error, secrets)) };
+    played = { reason: 'harness-error', detail: redactUrls(redactText(formatDatabaseError(error, { secrets }), secrets)) };
   }
   return writeOutcomes(outDir, { ...played, ...await measure(played.tripId) });
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { normalizeDatabaseUrl } from '../../src/vacation/db-fetch.mjs';
 
 export const PULLED_ENV_FILES = [
   '.env.production.local',
@@ -189,7 +190,7 @@ async function fetchDatabaseUrl(token, team, project, fetchImpl) {
   if (!response?.ok) return '';
   const payload = await response.json();
   if (payload?.key && payload.key !== 'DATABASE_URL') return '';
-  const value = String(payload?.value || '').trim().replace(/^"|"$/g, '');
+  const value = normalizeDatabaseUrl(payload?.value || '');
   return /^postgres(ql)?:\/\//i.test(value) ? value : '';
 }
 
@@ -201,7 +202,7 @@ export async function loadStagingDatabaseUrl({
   tokenFile = defaultVercelTokenFile(),
   tokenFileExists = existsSync,
 } = {}) {
-  const existing = String(env.DATABASE_URL || env.NEON_DATABASE_URL || '').trim();
+  const existing = normalizeDatabaseUrl(env.DATABASE_URL || env.NEON_DATABASE_URL || '');
   if (/^postgres(ql)?:\/\//i.test(existing)) return { url: existing, source: 'env' };
   const fileHit = databaseUrlFromFiles(roots, readFile);
   if (fileHit.url) return fileHit;
