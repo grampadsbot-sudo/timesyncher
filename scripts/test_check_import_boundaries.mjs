@@ -211,8 +211,11 @@ try {
   }, []);
   const synthFindings = scanRoots(syntheticDir);
   assert.equal(synthFindings.length, 4);
-  const synthEval = evaluate(syntheticDir);
+  const synthEval = evaluate(syntheticDir, { baseRef: '' });
   assert.equal(synthEval.fail.length, 4);
+  const synthEvalWithBase = evaluate(syntheticDir, { baseRef: 'vk' });
+  assert.equal(synthEvalWithBase.fail.length, 5);
+  assert.ok(synthEvalWithBase.fail.some((f) => f.rule === 'BASELINE-GROWTH'));
   const synthRun = runGuard(syntheticDir);
   assert.equal(synthRun.status, 1, synthRun.stdout);
   assert.match(synthRun.stderr, /FAIL\tBROWSER-NO-SERVER-IMPORT\tapps\/vacation-client\/src\/bad\.ts:1\tnode:fs/);

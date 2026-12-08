@@ -385,8 +385,8 @@ function loadBaselineFile(file) {
   return parsed;
 }
 
-function readBaseBaseline(cwd = process.cwd()) {
-  const ref = process.env.BASE || process.env.GITHUB_BASE_REF || '';
+function readBaseBaseline(cwd = process.cwd(), baseRef = process.env.BASE || process.env.GITHUB_BASE_REF || '') {
+  const ref = String(baseRef || '');
   if (!ref) return { status: 'skip' };
   const shown = spawnSync('git', ['show', `origin/${ref}:${BASELINE_REL}`], { cwd, encoding: 'utf8' });
   if (shown.status !== 0) {
@@ -410,11 +410,11 @@ export function classify(findings, baseline) {
   return { report, fail };
 }
 
-export function evaluate(cwd = process.cwd()) {
+export function evaluate(cwd = process.cwd(), { baseRef = process.env.BASE || process.env.GITHUB_BASE_REF || '' } = {}) {
   const baselinePath = path.join(cwd, BASELINE_REL);
   const baseline = fs.existsSync(baselinePath) ? loadBaselineFile(baselinePath) : [];
   const { report, fail } = classify(scanRoots(cwd), baseline);
-  const base = readBaseBaseline(cwd);
+  const base = readBaseBaseline(cwd, baseRef);
   if (base.status === 'error') {
     fail.push({
       rule: 'BASELINE-GROWTH',
