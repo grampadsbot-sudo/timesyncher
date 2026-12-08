@@ -483,7 +483,7 @@
         event.preventDefault();
         sessionToken = event.currentTarget.session.value.trim();
         localStorage.setItem('tsVacationAppSession', sessionToken);
-        loadApp();
+        void loadApp();
       });
     }
 
@@ -629,7 +629,7 @@
           option.addEventListener('click', () => {
             state.currentTripId = option.dataset.tripId;
             state.turns = [];
-            loadApp(state.currentTripId);
+            void loadApp(state.currentTripId);
           });
         });
       }
@@ -785,6 +785,6 @@
       applyServerProgress,
       paintSearchProgress,
     } = window.tsVacationAppProgress.attach({ getState, setState, getSessionToken, loadApp, currentTrip, realSiteUrl });
-    loadApp(window.tsVacationAppRequest.initialTripIdFromSearch(params));
+    void loadApp(window.tsVacationAppRequest.initialTripIdFromSearch(params));
   </script></body>
 </html>

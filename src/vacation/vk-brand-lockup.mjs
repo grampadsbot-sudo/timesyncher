@@ -1,16 +1,11 @@
 export const VK_VISIBLE_NAME = 'Vacay Keepsake';
-export const VK_PINE = '#1E3A34';
-export const VK_INK = '#192420';
-export const VK_INK_SOFT = '#41504A';
-export const VK_ICON_SRC = '/brand/vk-icon.svg';
-export const VK_LOCKUP_SVG = '/brand/vk-lockup.svg';
-export const VK_LOCKUP_PNG = '/brand/vk-lockup.png';
-export const VK_OG_PNG = '/brand/vk-og.png';
+const VK_ICON_SRC = '/brand/vk-icon.svg';
+const VK_LOCKUP_PNG = '/brand/vk-lockup.png';
 
 const ICON_INNER = `<img class="vk-wordmark-icon vk-book-logo" src="${VK_ICON_SRC}" alt="" width="31" height="33" />`;
 const TEXT_INNER = '<span class="vk-wordmark-text"><span class="vk-wordmark-name vk-print-wordmark">vacay <em>keepsake</em></span><span class="vk-wordmark-tag">The art of remembering</span></span>';
 
-export function vkWordmarkInner() {
+function vkWordmarkInner() {
   return `${ICON_INNER}${TEXT_INNER}`;
 }
 
@@ -33,16 +28,9 @@ export function vkWordmarkHtml({
   return `<a class="${classes}" href="${href}" aria-label="Vacay Keepsake home"${extra}>${inner}</a>`;
 }
 
-export const VK_APP_LOCKUP_HTML = vkWordmarkHtml({
-  linked: false,
-  compact: true,
-  extraClass: 'brand vk-app-brand',
-  attrs: 'data-vk-wordmark="1"',
-});
-
 export const VK_PRINT_LAST_LOCKUP_INNER = '<span class="vk-wordmark compact" style="display:inline-flex;align-items:center;gap:10px;color:#192420"><img class="vk-wordmark-icon vk-book-logo" src="/brand/vk-icon.svg" alt="" width="26" height="28" /><span class="vk-wordmark-text" style="display:flex;flex-direction:column;line-height:1;text-align:left"><span class="vk-wordmark-name vk-print-wordmark" style="font-family:Literata,Georgia,serif;font-size:19px;font-weight:500;letter-spacing:-0.02em;white-space:nowrap">vacay <em style="font-style:italic;font-weight:400">keepsake</em></span><span class="vk-wordmark-tag" style="display:block;margin-top:3px;font-family:&quot;Source Sans 3&quot;,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#41504A;white-space:nowrap">The art of remembering</span></span></span>';
 
-export function vkSiteBase(env = process.env) {
+function vkSiteBase(env = process.env) {
   return String(env.TIMESYNCHER_SITE_BASE_URL || env.SITE_BASE_URL || 'https://www.timesyncher.com').replace(/\/+$/, '');
 }
 
