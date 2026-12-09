@@ -201,7 +201,7 @@ async function startServer({ html, js, css, tripPayload }) {
     '/post-purchase-gate.mjs': path.join(root, 'public/post-purchase-gate.mjs'),
     '/ts-thing-media/bindings.json': path.join(root, 'public/ts-thing-media/bindings.json'),
     '/brand/vk-wordmark.css': path.join(root, 'public/brand/vk-wordmark.css'),
-    '/brand/vk-book-logo.svg': path.join(root, 'public/brand/vk-book-logo.svg'),
+    '/brand/vk-icon.svg': path.join(root, 'public/brand/vk-icon.svg'),
     '/favicon.ico': path.join(root, 'public/favicon.ico'),
     '/ts-build-stamp-customer-hide.css': path.join(root, 'public/ts-build-stamp-customer-hide.css'),
     '/ts-build-stamp-customer-hide.js': path.join(root, 'public/ts-build-stamp-customer-hide.js'),

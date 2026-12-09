@@ -144,7 +144,7 @@ const publicJs = [
   '/chat-composer/chat-composer.js',
   '/chat-composer/chat-composer.css',
   '/vacation-app-shell.css',
-  '/brand/vk-book-logo.svg',
+  '/brand/vk-icon.svg',
   '/ts-timeline-icon-patch.js',
   '/ts-car-brand-filter.js',
   '/ts-thing-media-overlay.js',

@@ -76,6 +76,9 @@
       font-size: 12px;
       margin-top: 1px;
     }
+    .brand.vk-eula-brand { flex-direction: column; align-items: flex-start; gap: 4px; }
+    .brand.vk-eula-brand > small { margin: 2px 0 0; }
+    .gate-card .vk-wordmark { margin: 0 0 14px; }
     .vacation-dropdown { position: relative; flex: 1 1 auto; min-width: 0; max-width: min(52vw, 280px); margin-left: auto; justify-self: end; }
     .trip-button {
       width: 100%;
@@ -315,6 +318,7 @@
   <link rel="stylesheet" href="/chat-composer/chat-composer.css" />
   <link rel="stylesheet" href="/ts-build-stamp-customer-hide.css" />
   <script src="/ts-build-stamp-customer-hide.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,500;1,7..72,400&family=Source+Sans+3:wght@600&display=swap" />
 </head>
 <body>
   <div id="root"></div>
@@ -467,8 +471,7 @@
     function renderGate(message = '') {
       root.innerHTML = `<main class="session-gate">
         <section class="gate-card">
-          <img class="mark" src="/brand/vk-book-logo.svg" alt="Vacay Keepsake" />
-          <h1>Vacay Keepsake</h1>
+          <div class="vk-wordmark" role="img" aria-label="Vacay Keepsake"><img class="vk-wordmark-icon vk-book-logo" src="/brand/vk-icon.svg" alt="" width="31" height="33" /><span class="vk-wordmark-text"><span class="vk-wordmark-name vk-print-wordmark">vacay <em>keepsake</em></span><span class="vk-wordmark-tag">The art of remembering</span></span></div>
           ${message ? `<p class="error" role="alert">${safe(message)}</p>` : '<p>Open your vacation workspace with the link from your welcome email.</p>'}
           <form class="session-form" id="sessionForm">
             <input name="session" placeholder="Vacation session token" value="${safe(sessionToken)}" autocomplete="off" required>
@@ -480,7 +483,7 @@
         event.preventDefault();
         sessionToken = event.currentTarget.session.value.trim();
         localStorage.setItem('tsVacationAppSession', sessionToken);
-        loadApp();
+        void loadApp();
       });
     }
 
@@ -490,7 +493,7 @@
       const eulaLead = collabSeat ? 'Agree to join this vacation chat.' : 'These terms are the first step in Vacay Keepsake. Agree to continue into onboarding.', eulaWait = collabSeat ? 'Terms are not ready yet. Open your invite link again in a moment.' : 'Terms are not ready yet. Open the link from your purchase email again in a moment.';
       root.innerHTML = `<main class="app">
         <header class="topbar">
-          <div class="brand"><img class="mark" src="/brand/vk-book-logo.svg" alt="Vacay Keepsake" /><span>Vacay Keepsake<small>Terms &amp; Privacy</small></span></div>
+          <div class="brand vk-eula-brand"><div class="vk-wordmark compact" role="img" aria-label="Vacay Keepsake"><img class="vk-wordmark-icon vk-book-logo" src="/brand/vk-icon.svg" alt="" width="31" height="33" /><span class="vk-wordmark-text"><span class="vk-wordmark-name vk-print-wordmark">vacay <em>keepsake</em></span><span class="vk-wordmark-tag">The art of remembering</span></span></div><small>Terms &amp; Privacy</small></div>
         </header>
         <section class="eula-screen" id="eulaScreen" aria-label="Terms and privacy">
           <h1>Review Terms &amp; Privacy</h1>
@@ -568,7 +571,7 @@
         : '';
       const onboardingPane = `<div class="messages" id="messages" data-screen="onboarding">${turnMarkup}</div>${window.tsChatComposer.markup()}`;
       const body = onboardingPane;
-      const brandLockup = '<div class="brand vk-app-brand" data-vk-wordmark="1"><img class="mark" src="/brand/vk-book-logo.svg" alt="Vacay Keepsake" width="28" height="30" /><span class="vk-print-wordmark">vacay <i>keepsake</i></span></div>';
+      const brandLockup = "<div class=\"vk-wordmark compact brand vk-app-brand\" role=\"img\" aria-label=\"Vacay Keepsake\" data-vk-wordmark=\"1\"><img class=\"vk-wordmark-icon vk-book-logo\" src=\"/brand/vk-icon.svg\" alt=\"\" width=\"31\" height=\"33\" /><span class=\"vk-wordmark-text\"><span class=\"vk-wordmark-name vk-print-wordmark\">vacay <em>keepsake</em></span><span class=\"vk-wordmark-tag\">The art of remembering</span></span></div>";
       const fullscreenBtn = '<button class="fullscreen-button" id="fullScreenButton" type="button" aria-pressed="false" aria-label="Full screen"><span class="fs-glyph" aria-hidden="true">⛶</span><span class="fs-label">Full screen</span></button>';
       const fullscreenControl = hasSite && trips.length >= 2 ? fullscreenBtn : '';
       const siteFullscreen = hasSite && trips.length < 2 ? fullscreenBtn : '';
@@ -626,7 +629,7 @@
           option.addEventListener('click', () => {
             state.currentTripId = option.dataset.tripId;
             state.turns = [];
-            loadApp(state.currentTripId);
+            void loadApp(state.currentTripId);
           });
         });
       }
@@ -782,6 +785,6 @@
       applyServerProgress,
       paintSearchProgress,
     } = window.tsVacationAppProgress.attach({ getState, setState, getSessionToken, loadApp, currentTrip, realSiteUrl });
-    loadApp(window.tsVacationAppRequest.initialTripIdFromSearch(params));
+    void loadApp(window.tsVacationAppRequest.initialTripIdFromSearch(params));
   </script></body>
 </html>
