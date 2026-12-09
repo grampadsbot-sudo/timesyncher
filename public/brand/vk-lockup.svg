@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="280" height="64" viewBox="0 0 280 64" role="img" aria-label="Vacay Keepsake">
-  <g fill="none" stroke="#1E3A34" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 8)">
+<svg xmlns="http://www.w3.org/2000/svg" width="215" height="49" viewBox="0 0 215 49" role="img" aria-label="Vacay Keepsake">
+  <svg x="10" y="8" width="31" height="33" viewBox="3.75 4.98 28.5 29.07" fill="none" stroke="#1E3A34" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M18 9.5C14.8 6.8 9.8 5.8 5 6.4V29.6C9.8 29 14.8 30 18 32.8" />
     <path d="M18 9.5C21.2 6.8 26.2 5.8 31 6.4V29.6C26.2 29 21.2 30 18 32.8" />
     <line x1="18" y1="9.5" x2="18" y2="32.8" />
@@ -7,7 +7,7 @@
     <path d="M9.5 17.2C11.8 16.9 13.8 17.3 15.2 18.1" opacity="0.65" />
     <path d="M26.5 12.2C24.2 11.9 22.2 12.3 20.8 13.1" opacity="0.65" />
     <path d="M26.5 17.2C24.2 16.9 22.2 17.3 20.8 18.1" opacity="0.65" />
-  </g>
-  <text x="46" y="30" fill="#192420" font-family="Literata, Georgia, serif" font-size="22" font-weight="500" letter-spacing="-0.44">vacay <tspan font-style="italic" font-weight="400">keepsake</tspan></text>
-  <text x="46" y="48" fill="#41504A" font-family="Source Sans 3, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.21">THE ART OF REMEMBERING</text>
+  </svg>
+  <text x="51" y="28" fill="#192420" font-family="Literata, Georgia, serif" font-size="22" font-weight="500" letter-spacing="-0.44">vacay <tspan font-style="italic" font-weight="400">keepsake</tspan></text>
+  <text x="51" y="43" fill="#41504A" font-family="Source Sans 3, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.21">THE ART OF REMEMBERING</text>
 </svg>

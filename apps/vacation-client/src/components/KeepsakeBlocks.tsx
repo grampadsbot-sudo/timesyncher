@@ -254,7 +254,7 @@ export function KeepsakeLogoFooter() {
           <span className="vk-wordmark-name vk-print-wordmark" style={{ fontFamily: 'Literata, Georgia, serif', fontSize: 19, fontWeight: 500, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
             vacay <em style={{ fontStyle: 'italic', fontWeight: 400 }}>keepsake</em>
           </span>
-          <span className="vk-wordmark-tag" style={{ display: 'block', marginTop: 3, fontFamily: '"Source Sans 3", Arial, sans-serif', fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#41504A', whiteSpace: 'nowrap' }}>
+          <span className="vk-wordmark-tag" style={{ display: 'block', marginTop: 3, marginRight: '-0.08em', fontFamily: '"Source Sans 3", Arial, sans-serif', fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#41504A', whiteSpace: 'nowrap' }}>
             The art of remembering
           </span>
         </span>
