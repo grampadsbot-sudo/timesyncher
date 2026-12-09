@@ -68,7 +68,7 @@ Live TREK button labels for the same panel (not extra options): **TimeSyncher Va
 
 | Surface | Live label / control | Feature file |
 | --- | --- | --- |
-| Header brand | TimeSyncher Vacation | `header-chrome.md` |
+| Header brand | TimeSyncher Vacation on travel, Vacay Keepsake and **Switch trip** on the VK shared-trip page | `header-chrome.md` |
 | Language | Change language / Select language (login/landing, not shared-trip header) | `language.md` |
 | Voice note | **Record voice note** (live travel shared HTML inject) | `voice-note.md` |
 | Trip view | **Config Options** → **Trip View** → Flights / Hotels / Cars (default ON) | `config-options-trip-view.md` |

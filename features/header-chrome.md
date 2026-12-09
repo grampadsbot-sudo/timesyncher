@@ -1,5 +1,7 @@
 # Shared header chrome
 
+On the VK shared-trip page (`shared-app.html`), the Vacay Keepsake wordmark links home and the **Switch trip** dropdown shows the current trip. At phone widths from 320 to 430 px, the wordmark keeps its full width and the trip title can truncate to fit the remaining space.
+
 Live shared vacation-3 header in `index-BKun7ofk.js` (`data-trip-view-root` / print-menu root):
 
 - Brand: **TimeSyncher Vacation** + trip title + day count
