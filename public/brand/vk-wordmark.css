@@ -27,6 +27,11 @@
   flex: 0 0 auto;
   display: block;
   object-fit: contain;
+  /* 0.17em of the name size. Flex centers the boxes; the y and p
+     descenders put the lowercase body below that center, so the book
+     sits on the midpoint of the x-height and the baseline. */
+  font-size: 22px;
+  transform: translateY(0.17em);
 }
 
 .vk-wordmark-text {
@@ -58,6 +63,7 @@
 .vk-wordmark-tag {
   display: block;
   margin-top: 4px;
+  margin-right: -0.11em;
   font-family: "Source Sans 3", "DM Sans", Arial, sans-serif;
   font-size: 11px;
   font-weight: 600;
@@ -73,6 +79,7 @@
 .vk-wordmark.compact .vk-book-logo {
   width: 26px;
   height: 28px;
+  font-size: 19px;
 }
 
 .vk-wordmark.compact .vk-wordmark-name,
@@ -82,17 +89,20 @@
 
 .vk-wordmark.compact .vk-wordmark-tag {
   margin-top: 3px;
+  margin-right: -0.08em;
   letter-spacing: 0.08em;
 }
 
 .vk-wordmark-ondark {
   background: var(--sand, #f7efd9);
-  padding: 6px 10px 7px;
+  align-items: center;
+  padding: 6px 10px;
   border-radius: 12px;
 }
 
 .vk-app-brand {
   flex: 0 1 auto;
+  align-self: center;
   min-width: 0;
   color: inherit;
   text-decoration: none;
