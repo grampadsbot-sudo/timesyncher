@@ -27,6 +27,11 @@
   flex: 0 0 auto;
   display: block;
   object-fit: contain;
+  /* 0.17em of the name size. Flex centers the boxes; the y and p
+     descenders put the lowercase body below that center, so the book
+     sits on the midpoint of the x-height and the baseline. */
+  font-size: 22px;
+  transform: translateY(0.17em);
 }
 
 .vk-wordmark-text {
@@ -74,6 +79,7 @@
 .vk-wordmark.compact .vk-book-logo {
   width: 26px;
   height: 28px;
+  font-size: 19px;
 }
 
 .vk-wordmark.compact .vk-wordmark-name,
