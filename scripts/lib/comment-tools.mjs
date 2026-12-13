@@ -19,7 +19,7 @@ function typescriptApi() {
 
 const COMMENT_SCAN_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.py', '.sh']);
 
-const COMMENT_ROOTS = ['src', 'apps', 'scripts', 'routes', 'api', '.cursor'];
+const COMMENT_ROOTS = ['src', 'apps', 'scripts', 'routes', 'api', 'lib', '.cursor'];
 
 const COMMENT_SKIP_DIRS = new Set(['node_modules', 'dist', 'public', 'evidence', 'artifacts']);
 

@@ -5,7 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SHARED_FILES = [
+  'lib/shared/conversation-manager/goal-config-helpers.js',
   'lib/shared/conversation-manager/goal-config.js',
+  'lib/shared/conversation-manager/primitives.js',
+  'lib/shared/conversation-manager/snapshots.js',
   'lib/shared/conversation-manager/core.js',
   'lib/shared/conversation-manager/index.js',
   'scripts/conversation-manager-sync.mjs',
