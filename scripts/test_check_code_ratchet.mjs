@@ -295,6 +295,33 @@ fs.writeFileSync(path.join(nestedClientDir, 'apps/vacation-client/src/nested-rog
 const nestedFindings = scanRoots(nestedClientDir).filter((finding) => finding.file === 'apps/vacation-client/src/nested-rogue.mjs');
 assert.ok(nestedFindings.some((finding) => finding.rule === 'MODEL-CLIENT-ONLY'));
 
+const libParityDir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-ratchet-lib-parity-'));
+try {
+  const sentinelBody = `// eslint-disable-next-line no-empty\nexport const sentinel = 1;\n${'\n'.repeat(500)}`;
+  writeTree(libParityDir, {
+    'src/sentinel.mjs': sentinelBody,
+    'lib/sentinel.mjs': sentinelBody,
+    'lib/used.mjs': 'export const ok = 1;\n',
+    'scripts/entry.mjs': 'import { ok } from "../lib/used.mjs";\nexport const out = ok;\n',
+  }, []);
+  const parityFindings = scanRoots(libParityDir);
+  for (const rel of ['lib/sentinel.mjs', 'src/sentinel.mjs']) {
+    const fileRules = parityFindings.filter((f) => f.file === rel).map((f) => [f.rule, f.symbol]);
+    assert.deepEqual(fileRules, [
+      ['DEAD-CODE', 'export:sentinel'],
+      ['DEAD-CODE', 'file'],
+      ['FILE-SIZE-500', 'lines:502'],
+    ]);
+  }
+  assert.deepEqual(parityFindings.filter((f) => f.file === 'lib/used.mjs'), []);
+  const libGuardRun = runGuard(libParityDir);
+  assert.equal(libGuardRun.status, 1, libGuardRun.stdout);
+  assert.match(libGuardRun.stderr, /FAIL\tFILE-SIZE-500\tlib\/sentinel\.mjs:1\tlines:502>500/);
+  assert.match(libGuardRun.stderr, /FAIL\tFILE-SIZE-500\tsrc\/sentinel\.mjs:1\tlines:502>500/);
+} finally {
+  fs.rmSync(libParityDir, { recursive: true, force: true });
+}
+
 const importerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-ratchet-importers-'));
 writeTree(importerDir, {
   'src/client-lib.mjs': [

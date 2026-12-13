@@ -40,11 +40,27 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('shared conversation manager sync check and exports pass', async () => {
   assert.equal(MANIFEST, 'lib/shared/conversation-manager/SHA256SUMS');
-  assert.equal(SHARED_FILES.length, 4);
+  assert.equal(SHARED_FILES.length, 7);
   assert.deepEqual(checkLocal(ROOT), []);
   assert.equal(manifestText(ROOT), fs.readFileSync(path.join(ROOT, MANIFEST), 'utf8'));
   const cliOut = execFileSync(process.execPath, [path.join(ROOT, 'scripts/conversation-manager-sync.mjs'), 'check'], { encoding: 'utf8' });
   assert.match(cliOut, /matches lib\/shared\/conversation-manager\/SHA256SUMS/);
+
+  const [barrelMod, coreMod, goalCfgMod] = await Promise.all([
+    import('../lib/shared/conversation-manager/index.js'),
+    import('../lib/shared/conversation-manager/core.js'),
+    import('../lib/shared/conversation-manager/goal-config.js'),
+  ]);
+  const expectedGoalExports = ['createGoalConfigResolver', 'deepFreeze', 'normalizeConfigGoalEntry'];
+  const expectedCoreExports = [
+    'GOAL_STATUSES', 'THREAD_STATUSES', 'buildGenericAppManagerSnapshot', 'buildGenericCustomerManagerSnapshot',
+    'buildGenericManagerTimeline', 'buildOpenThread', 'clipText', 'goalCountsAsDone', 'isExplicitStopPhrase',
+    'isManagerEnabled', 'isPureStopPhrase', 'normalizeGoalEntry', 'normalizeOpenThreads',
+    'sanitizeCustomerManagerState', 'selectNextGoalGap',
+  ];
+  assert.deepEqual(Object.keys(goalCfgMod).sort(), expectedGoalExports);
+  assert.deepEqual(Object.keys(coreMod).sort(), expectedCoreExports);
+  assert.deepEqual(Object.keys(barrelMod).sort(), [...expectedGoalExports, ...expectedCoreExports].sort());
 
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'vk-convmgr-sync-'));
   try {
