@@ -11,13 +11,15 @@ window.startVkAdminReview = (() => {
   ];
   const allCustomersIntro = 'Choose a customer to drill down into their trips, chat and QA.';
   const showTestCustomersKey = 'vkAdminShowTestCustomers';
+  const showDeletedKey = 'vkAdminShowDeleted';
   const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const state = { customers: new Map(), opened: [], recent: new Set(), details: new Map(), artifacts: new Map(),
     selection: null, view: 'all', feedbackRollup: null, feedbackRollupFailed: false, attachments: [],
     voiceMode: false, voiceArmed: false, sending: false, opening: false,
     travelSummaries: new Map(), travelSummaryTurn: null, travelSummaryPanel: 'both',
     conversationTurn: null, conversationPanel: 'both',
-    showTestCustomers: false, hiddenTestCount: 0, loadingCustomers: false };
+    showTestCustomers: false, hiddenTestCount: 0, showDeleted: false, deletedCount: 0,
+    deleteConfirm: null, deleteBusy: false, listNotice: null, loadingCustomers: false };
   let notesRequest = 0;
   let root;
 
@@ -35,6 +37,26 @@ window.startVkAdminReview = (() => {
   const accountKey = (member, tripId) => member.id == null ? `vacation:${tripId}` : `customer:${member.id}`;
   const groupMembers = (group) => group.customers.length ? group.customers : [{ id: null, customer_label: group.label }];
   const testPill = (group) => group.testTag ? ` <small class="admin-test-tag">${safe(group.testTag)}</small>` : '';
+  const deletedPill = (group) => group.deletedAt ? ' <small class="admin-deleted-tag" data-state="deleted">Deleted</small>' : '';
+  const runActionButton = (group, name) => {
+    const label = String(name || group.label || group.title || group.tripId);
+    const busy = state.deleteBusy ? ' disabled' : '';
+    if (group.deletedAt) {
+      return `<button class="admin-run-action" type="button" data-restore-run="${safe(group.tripId)}" data-run-name="${safe(label)}" aria-label="Restore ${safe(label)}"${busy}>Restore</button>`;
+    }
+    return `<button class="admin-run-action" type="button" data-delete-run="${safe(group.tripId)}" data-run-name="${safe(label)}" aria-label="Delete ${safe(label)}"${busy}>Delete</button>`;
+  };
+
+  function deleteConfirmHtml() {
+    const pending = state.deleteConfirm;
+    if (!pending) return '';
+    const verb = pending.action === 'restore' ? 'Restore' : 'Delete';
+    const detail = pending.action === 'restore'
+      ? 'This puts the run back on the admin lists and counts.'
+      : 'This hides the run from the admin lists and counts. Its records stay intact, and you can restore it from Show deleted.';
+    const busy = state.deleteBusy ? ' disabled' : '';
+    return `<div class="admin-confirm-backdrop" data-confirm-backdrop="1"><div class="admin-confirm" data-confirm-dialog="1" data-confirm-action="${safe(pending.action)}" role="alertdialog" aria-modal="true" aria-labelledby="adminConfirmTitle"><h2 id="adminConfirmTitle">${verb} this run?</h2><p>${verb} <strong data-confirm-run-name="1">${safe(pending.name)}</strong>?</p><p class="admin-view-note">${safe(detail)}</p><p class="admin-view-note">Run ID: <code>${safe(pending.id)}</code></p><div class="admin-confirm-actions"><button type="button" data-confirm-cancel${busy}>Cancel</button><button type="button" data-confirm-accept${busy}>${verb}</button></div></div></div>`;
+  }
 
   async function api(path, init) {
     const res = await fetch(`/api/admin/${path}`, { credentials: 'same-origin', ...init });
@@ -108,17 +130,21 @@ window.startVkAdminReview = (() => {
     const rollup = '<div class="admin-feedback-rollup-link"><button class="admin-open" type="button" data-view="feedback-all">All customers Feedback & QA</button></div>';
     const intro = `<p class="admin-view-note" data-admin-customers-intro="1">${safe(allCustomersIntro)}</p>`;
     const count = state.hiddenTestCount ? ` (${safe(state.hiddenTestCount)})` : '';
-    const toggle = `<label class="admin-view-note admin-test-toggle"><input type="checkbox" data-admin-show-test${state.showTestCustomers ? ' checked' : ''} /> Show test customers${count}</label><p class="admin-view-note" role="status" data-admin-customers-status hidden></p>`;
+    const delCount = state.deletedCount ? ` (${safe(state.deletedCount)})` : '';
+    const noticeText = state.listNotice?.text ? safe(state.listNotice.text) : '';
+    const toggle = `<div class="admin-list-toggles"><label class="admin-view-note admin-test-toggle"><input type="checkbox" data-admin-show-test${state.showTestCustomers ? ' checked' : ''} /> Show test customers${count}</label><label class="admin-view-note admin-test-toggle admin-show-deleted"><input type="checkbox" data-show-deleted${state.showDeleted ? ' checked' : ''} /> Show deleted${delCount}</label></div><p class="admin-view-note" role="status" data-admin-customers-status${noticeText ? '' : ' hidden'}>${noticeText}</p>`;
     return `${rollup}<div class="admin-customers" data-admin-customers="1">${intro}${toggle}${[...state.customers].map(([key, account]) => {
       const latest = account.vacations[0];
       const coupon = account.coupon ? `<small class="admin-coupon">${safe(account.coupon)}</small>` : '';
-      return `<section class="admin-group" data-trip-group="${safe(latest.tripId)}" data-sort-at="${safe(latest.sortAt)}"><header><b>${safe(account.name)}${testPill(latest)}</b><small>${safe(latest.destination)} · <time datetime="${safe(latest.sortAt)}">${safe(latest.sortAt.slice(0, 10))}</time></small>${coupon}</header><button class="admin-open" type="button" data-customer-id="${safe(account.id)}" data-open-account="${safe(key)}" aria-label="Open ${safe(account.name)}">${state.recent.has(key) ? 'Opened' : 'Open'}</button></section>`;
-    }).join('')}</div>`;
+      return `<section class="admin-group" data-trip-group="${safe(latest.tripId)}" data-sort-at="${safe(latest.sortAt)}"${latest.deletedAt ? ' data-deleted="1"' : ''}><header><b>${safe(account.name)}${testPill(latest)}${deletedPill(latest)}</b><small>${safe(latest.destination)} · <time datetime="${safe(latest.sortAt)}">${safe(latest.sortAt.slice(0, 10))}</time></small>${coupon}</header><div class="admin-group-actions"><button class="admin-open" type="button" data-customer-id="${safe(account.id)}" data-open-account="${safe(key)}" aria-label="Open ${safe(account.name)}">${state.recent.has(key) ? 'Opened' : 'Open'}</button>${runActionButton(latest, account.name)}</div></section>`;
+    }).join('')}${deleteConfirmHtml()}</div>`;
   }
 
   function vacationList() {
-    return `<div class="admin-customers" data-admin-vacations>${customer().vacations.map((vac) =>
-      `<section class="admin-group"><header><b>${safe(vac.title || vac.destination || vac.label)}${testPill(vac)}</b><small>${safe(vac.destination)} · <time datetime="${safe(vac.sortAt)}">${safe(vac.sortAt.slice(0, 10))}</time></small></header><button class="admin-open" type="button" data-open-vacation="${safe(vac.tripId)}">${vac.tripId === viewTrip() ? 'Current vacation' : 'Open'}</button></section>`).join('')}</div>`;
+    return `<div class="admin-customers" data-admin-vacations>${customer().vacations.map((vac) => {
+      const name = vac.title || vac.destination || vac.label;
+      return `<section class="admin-group" data-trip-group="${safe(vac.tripId)}"${vac.deletedAt ? ' data-deleted="1"' : ''}><header><b>${safe(name)}${testPill(vac)}${deletedPill(vac)}</b><small>${safe(vac.destination)} · <time datetime="${safe(vac.sortAt)}">${safe(vac.sortAt.slice(0, 10))}</time></small></header><div class="admin-group-actions"><button class="admin-open" type="button" data-open-vacation="${safe(vac.tripId)}">${vac.tripId === viewTrip() ? 'Current vacation' : 'Open'}</button>${runActionButton(vac, name)}</div></section>`;
+    }).join('')}${deleteConfirmHtml()}</div>`;
   }
 
   const usdActual = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 });
@@ -738,10 +764,44 @@ window.startVkAdminReview = (() => {
     void refreshNotes();
   }
 
+  function focusConfirmDialog() {
+    const dialog = root.querySelector('[data-confirm-dialog]');
+    if (dialog && !dialog.contains(document.activeElement)) {
+      dialog.querySelector('[data-confirm-cancel]')?.focus();
+    }
+  }
+
   function handleClick(event) {
+    if (event.target.matches('[data-confirm-backdrop]')) {
+      if (!state.deleteBusy) {
+        state.deleteConfirm = null;
+        renderViewPane();
+      }
+      return;
+    }
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.dataset.conversationPanel) {
+    if (button.dataset.deleteRun || button.dataset.restoreRun) {
+      event.stopPropagation();
+      if (state.deleteBusy || state.opening || state.loadingCustomers) return;
+      const id = button.dataset.deleteRun || button.dataset.restoreRun;
+      state.listNotice = null;
+      state.deleteConfirm = {
+        id,
+        name: button.dataset.runName || id,
+        action: button.dataset.restoreRun ? 'restore' : 'delete',
+      };
+      renderViewPane();
+      focusConfirmDialog();
+    } else if (button.hasAttribute('data-confirm-cancel')) {
+      event.stopPropagation();
+      if (state.deleteBusy) return;
+      state.deleteConfirm = null;
+      renderViewPane();
+    } else if (button.hasAttribute('data-confirm-accept')) {
+      event.stopPropagation();
+      void submitRunDeletion();
+    } else if (button.dataset.conversationPanel) {
       state.conversationPanel = button.dataset.conversationPanel;
       const view = button.closest('.admin-conversation');
       const grid = view?.querySelector('[data-conversation-grid]');
@@ -874,6 +934,17 @@ window.startVkAdminReview = (() => {
   function indexCustomers(groups) {
     state.customers.clear();
     for (const group of groups) {
+      if (group.deletedAt) {
+        const first = groupMembers(group)[0];
+        const key = `deleted:${group.tripId}`;
+        state.customers.set(key, {
+          id: first?.id ?? null,
+          name: group.label || first?.customer_label || group.destination || group.tripId,
+          coupon: first?.test_coupon,
+          vacations: [group],
+        });
+        continue;
+      }
       for (const member of groupMembers(group)) {
         const key = accountKey(member, group.tripId);
         if (!state.customers.has(key)) {
@@ -885,42 +956,137 @@ window.startVkAdminReview = (() => {
     }
   }
 
-  const fetchCustomers = (includeTest) => api(includeTest ? 'customers?includeTest=1' : 'customers');
+  function fetchCustomers(includeTest, includeDeleted = state.showDeleted) {
+    const params = new URLSearchParams();
+    if (includeTest) params.set('includeTest', '1');
+    if (includeDeleted) params.set('deleted', '1');
+    const qs = params.toString();
+    return api(qs ? `customers?${qs}` : 'customers');
+  }
 
   function updateCustomers(data) {
     state.opened = data.opened || [];
     state.hiddenTestCount = data.hiddenTestCount || 0;
+    state.deletedCount = Number.isInteger(data.deletedCount)
+      ? data.deletedCount
+      : (Number.isInteger(data.counts?.deleted) ? data.counts.deleted : 0);
     indexCustomers(data.groups || []);
   }
 
   async function setTestCustomers(input) {
-    if (state.opening) {
+    if (state.opening || state.deleteBusy) {
       input.checked = state.showTestCustomers;
       return;
     }
     const includeTest = input.checked;
     const status = root.querySelector('[data-admin-customers-status]');
     status.hidden = true;
+    state.listNotice = null;
     state.loadingCustomers = input.disabled = true;
     try {
-      const { res, data } = await fetchCustomers(includeTest);
+      const { res, data } = await fetchCustomers(includeTest, state.showDeleted);
       if (res.status === 401) return renderGate();
       if (!res.ok) throw new Error('Customer list could not be loaded.');
       state.showTestCustomers = includeTest;
       try {
         sessionStorage.setItem(showTestCustomersKey, includeTest ? '1' : '0');
-      } catch {
-        // The choice still applies if browser storage is unavailable.
+      } catch (storageError) {
+        void storageError;
       }
       updateCustomers(data);
       showCustomer(null);
-      root.querySelector('[data-admin-show-test]').focus();
+      root.querySelector('[data-admin-show-test]')?.focus();
     } catch {
       input.checked = state.showTestCustomers;
       status.textContent = 'Customer list could not be loaded.';
       status.hidden = false;
     } finally {
       state.loadingCustomers = input.disabled = false;
+    }
+  }
+
+  async function setShowDeleted(input) {
+    if (state.opening || state.deleteBusy) {
+      input.checked = state.showDeleted;
+      return;
+    }
+    const includeDeleted = input.checked;
+    const status = root.querySelector('[data-admin-customers-status]');
+    status.hidden = true;
+    state.listNotice = null;
+    state.loadingCustomers = input.disabled = true;
+    try {
+      const { res, data } = await fetchCustomers(state.showTestCustomers, includeDeleted);
+      if (res.status === 401) return renderGate();
+      if (!res.ok) throw new Error('Customer list could not be loaded.');
+      state.showDeleted = includeDeleted;
+      try {
+        sessionStorage.setItem(showDeletedKey, includeDeleted ? '1' : '0');
+      } catch (storageError) {
+        void storageError;
+      }
+      updateCustomers(data);
+      showCustomer(null);
+      root.querySelector('[data-show-deleted]')?.focus();
+    } catch {
+      input.checked = state.showDeleted;
+      status.textContent = 'Customer list could not be loaded.';
+      status.hidden = false;
+    } finally {
+      state.loadingCustomers = input.disabled = false;
+    }
+  }
+
+  async function submitRunDeletion() {
+    const pending = state.deleteConfirm;
+    if (!pending || state.deleteBusy) return;
+    const action = pending.action === 'restore' ? 'restore' : 'delete';
+    state.deleteBusy = true;
+    state.listNotice = null;
+    renderViewPane();
+    try {
+      const { res, data } = await api(`customers/${encodeURIComponent(pending.id)}/${action}`, { method: 'POST' });
+      if (res.status === 401) {
+        state.deleteConfirm = null;
+        return renderGate();
+      }
+      if (!res.ok) {
+        state.deleteConfirm = null;
+        state.listNotice = { error: true, text: data.error || 'That run could not be updated.' };
+        renderViewPane();
+        return;
+      }
+      state.deleteConfirm = null;
+      if (action === 'delete') {
+        state.details.delete(pending.id);
+        state.artifacts.delete(pending.id);
+        state.travelSummaries.delete(pending.id);
+        state.opened = Array.isArray(data.opened) ? data.opened : state.opened.filter((id) => id !== pending.id);
+      }
+      const list = await fetchCustomers(state.showTestCustomers, state.showDeleted);
+      if (list.res.status === 401) return renderGate();
+      if (list.res.ok) {
+        updateCustomers(list.data);
+        if (action === 'delete') {
+          for (const key of [...state.recent]) {
+            if (!state.customers.has(key)) state.recent.delete(key);
+          }
+        }
+      }
+      if (state.selection && state.view === 'vacations') {
+        const account = state.customers.get(state.selection.key);
+        if (account?.vacations.length && account.vacations.some((vac) => vac.tripId === state.selection.tripId)) {
+          renderViewPane();
+          return;
+        }
+      }
+      showCustomer(null);
+    } catch {
+      state.deleteConfirm = null;
+      state.listNotice = { error: true, text: 'That run could not be updated.' };
+      renderViewPane();
+    } finally {
+      state.deleteBusy = false;
     }
   }
 
@@ -1073,7 +1239,13 @@ window.startVkAdminReview = (() => {
 
   document.addEventListener('click', closeMenu);
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !document.querySelector('#vacationDropdown.open')) return;
+    if (event.key !== 'Escape') return;
+    if (state.deleteConfirm && !state.deleteBusy) {
+      state.deleteConfirm = null;
+      renderViewPane();
+      return;
+    }
+    if (!document.querySelector('#vacationDropdown.open')) return;
     closeMenu();
     document.getElementById('tripButton').focus();
   });
@@ -1082,13 +1254,16 @@ window.startVkAdminReview = (() => {
     root = mount;
     try {
       state.showTestCustomers = sessionStorage.getItem(showTestCustomersKey) === '1';
+      state.showDeleted = sessionStorage.getItem(showDeletedKey) === '1';
     } catch {
       state.showTestCustomers = false;
+      state.showDeleted = false;
     }
     root.addEventListener('click', handleClick);
     root.addEventListener('input', scrubTravelSummary);
     root.addEventListener('change', (event) => {
       if (event.target.matches('[data-admin-show-test]')) void setTestCustomers(event.target);
+      else if (event.target.matches('[data-show-deleted]')) void setShowDeleted(event.target);
     });
     return refresh().catch((error) => {
       console.error(error);

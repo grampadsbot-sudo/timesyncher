@@ -128,20 +128,25 @@ async function signIn() {
   return cookieOf(res).split(';')[0];
 }
 
-const DISALLOWED_HOSTS = [
+const PRODUCTION_HOSTS = [
   'vacaykeepsake.com',
   'www.vacaykeepsake.com',
   'vk-admin-gate-example.vercel.app',
 ];
 
-await test('disallowed host: admin page and every /api/admin/* return 404', async () => {
+await test('production hosts: admin follows cookie auth flow while fixture shared trips stay 404', async () => {
   const cookie = await signIn();
-  for (const host of DISALLOWED_HOSTS) {
-    assert.equal((await call('GET', '/vacation-app/admin', { host })).status, 404, `admin page ${host}`);
-    assert.equal((await call('POST', '/api/admin/session', { body: { login: LOGIN }, host })).status, 404, `login ${host}`);
+  for (const host of PRODUCTION_HOSTS) {
+    assert.equal((await call('GET', '/vacation-app/admin', { host })).status, 200, `admin page ${host}`);
     for (const [method, url] of ADMIN_CALLS) {
-      assert.equal((await call(method, url, { cookie, host })).status, 404, `${method} ${url} @ ${host}`);
+      const unauth = await call(method, url, { host });
+      assert.equal(unauth.status, 401, `signed-out ${method} ${url} @ ${host}`);
+      assert.equal((await unauth.json()).code, 'admin_required', `code ${method} ${url} @ ${host}`);
     }
+    const loginRes = await call('POST', '/api/admin/session', { body: { login: LOGIN }, host });
+    assert.equal(loginRes.status, 200, `login ${host}`);
+    const sessionRes = await call('GET', '/api/admin/session', { cookie, host });
+    assert.equal(sessionRes.status, 200, `session ${host}`);
     assert.equal(
       (await call('GET', '/api/shared/vk-admin-share-orlando-001/', { host })).status,
       404,
@@ -150,20 +155,21 @@ await test('disallowed host: admin page and every /api/admin/* return 404', asyn
   }
 });
 
-await test('disallowed host: admin stays 404 when VERCEL_ENV is unset or production', async () => {
+await test('production hosts: VERCEL_ENV=production enforces 401 signed out and 503 unconfigured', async () => {
   const cookie = await signIn();
   for (const vercelEnv of [undefined, 'production']) {
     if (vercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = vercelEnv;
     const label = vercelEnv === undefined ? 'unset' : vercelEnv;
-    assert.equal((await call('GET', '/vacation-app/admin', { host: 'vacaykeepsake.com' })).status, 404, label);
-    assert.equal((await call('POST', '/api/admin/session', { body: { login: LOGIN }, host: 'www.vacaykeepsake.com' })).status, 404, label);
-    assert.equal((await call('GET', '/api/admin/session', { cookie, host: 'vk-admin-gate-example.vercel.app' })).status, 404, label);
+    assert.equal((await call('GET', '/vacation-app/admin', { host: 'vacaykeepsake.com' })).status, 200, label);
+    assert.equal((await call('GET', '/api/admin/customers', { host: 'www.vacaykeepsake.com' })).status, 401, label);
+    assert.equal((await call('POST', '/api/admin/session', { body: { login: LOGIN }, host: 'www.vacaykeepsake.com' })).status, 200, label);
+    assert.equal((await call('GET', '/api/admin/session', { cookie, host: 'vk-admin-gate-example.vercel.app' })).status, 200, label);
   }
   delete process.env.VERCEL_ENV;
 });
 
-await test('allowed host: VERCEL_ENV=production does not 404 admin sign-in', async () => {
+await test('staging host: VERCEL_ENV=production allows admin sign-in and rejects wrong login', async () => {
   process.env.VERCEL_ENV = 'production';
   try {
     assert.equal((await call('GET', '/vacation-app/admin', { host: 'vacation-staging.timesyncher.com' })).status, 200);

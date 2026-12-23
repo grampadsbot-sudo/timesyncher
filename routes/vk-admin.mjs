@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   freshVkAdminSession,
-  isVkAdminAllowedHost,
   loginMatches,
   requireVkAdmin,
   vkAdminConfigured,
@@ -11,6 +10,9 @@ import {
 import {
   findVkAdminVacation, vkAdminDatabase, vkAdminGroups, vkAdminIncludeFixtureRoster, vkAdminLegacyNoteSources, vkAdminMember,
 } from '../src/vacation/vk-admin-review-data.mjs';
+import {
+  loadVkAdminRunDeletions, partitionVkAdminGroups, restoreVkAdminRun, softDeleteVkAdminRun,
+} from '../src/vacation/vk-admin-run-delete.mjs';
 import { feedbackRollupRows } from '../src/vacation/vk-admin-feedback.mjs';
 import {
   artifactType, listNotes, listReviewArtifacts, listTravelSummarySnapshots,
@@ -94,27 +96,81 @@ async function handleSession(req, res, env) {
   return send(res, 200, { ok: true, role: 'admin', opened: session.opened });
 }
 
-async function handleCustomers(req, res, session, db, env) {
+function truthyQueryParam(params, ...keys) {
+  return keys.some((key) => ['1', 'true', 'yes'].includes(String(params.get(key) || '').trim().toLowerCase()));
+}
+
+async function loadDeletionsSafe(getStore) {
+  let store;
+  try {
+    store = getStore();
+  } catch (error) {
+    if (/requires a vacation database/i.test(String(error?.message || ''))) return new Map();
+    throw error;
+  }
+  return loadVkAdminRunDeletions(store);
+}
+
+async function handleCustomers(req, res, session, db, env, getStore) {
   if (req.method !== 'GET') return send(res, 405, { ok: false, error: 'method not allowed' });
-  const groups = await vkAdminGroups(db, { includeFixtures: vkAdminIncludeFixtureRoster(req, env) });
-  const visible = groups.filter((group) => group.visibleByDefault);
-  const testGroups = groups.filter((group) => group.isTest);
-  const testCustomerCount = new Set(testGroups.flatMap((group) => group.customers.map((member) => member.id))).size;
-  const pickerKeys = (group) => group.customers.length
-    ? group.customers.map((member) => `customer:${member.id}`)
-    : [`vacation:${group.tripId}`];
-  const visibleKeys = new Set(visible.flatMap(pickerKeys));
-  const hiddenTestCount = new Set(testGroups.flatMap(pickerKeys).filter((key) => !visibleKeys.has(key))).size;
-  const includeTest = new URL(req.url, 'http://localhost').searchParams.get('includeTest') === '1';
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const includeTest = params.get('includeTest') === '1';
+  const includeDeleted = truthyQueryParam(params, 'deleted', 'includeDeleted');
+  const deletions = await loadDeletionsSafe(getStore);
+  const groups = await vkAdminGroups(db, { includeFixtures: vkAdminIncludeFixtureRoster(req, env), deletions });
+  const board = partitionVkAdminGroups(groups, deletions, { includeTest, includeDeleted });
   return send(res, 200, {
-    ok: true, role: 'admin', opened: session.opened,
-    groups: includeTest ? groups : visible, testCustomerCount, hiddenTestCount,
+    ok: true,
+    role: 'admin',
+    opened: session.opened,
+    groups: board.groups,
+    testCustomerCount: board.testCustomerCount,
+    hiddenTestCount: board.hiddenTestCount,
+    deletedCount: board.deletedCount,
+    counts: board.counts,
   });
 }
 
 async function handleCustomer(req, res, env, session, tripId, action, db, getStore) {
-  if ((!action && req.method !== 'GET') || (action && (action !== 'open' || req.method !== 'POST'))) return methodNotAllowed(res);
-  const vacation = await findVkAdminVacation(db, tripId, { detail: true, includeFixtures: vkAdminIncludeFixtureRoster(req, env) });
+  const allowedActions = new Set(['open', 'delete', 'restore']);
+  if ((!action && req.method !== 'GET') || (action && (!allowedActions.has(action) || req.method !== 'POST'))) {
+    return methodNotAllowed(res);
+  }
+  const includeFixtures = vkAdminIncludeFixtureRoster(req, env);
+  if (action === 'delete' || action === 'restore') {
+    const vacation = await findVkAdminVacation(db, tripId, { includeFixtures });
+    if (!vacation) return notFound(res);
+    const store = getStore();
+    const marked = action === 'delete'
+      ? await softDeleteVkAdminRun(store, vacation)
+      : await restoreVkAdminRun(store, vacation);
+    if (!marked.ok) return send(res, marked.status || 404, { ok: false, error: marked.error || 'not found' });
+    if (action === 'delete') {
+      const opened = session.opened.filter((id) => id !== tripId);
+      if (opened.length !== session.opened.length) writeVkAdminSession(res, req, { ...session, opened }, env);
+      return send(res, 200, {
+        ok: true,
+        role: 'admin',
+        tripId: marked.tripId,
+        id: marked.id,
+        name: marked.name,
+        deletedAt: marked.deletedAt,
+        alreadyDeleted: marked.alreadyDeleted === true,
+        opened,
+      });
+    }
+    return send(res, 200, {
+      ok: true,
+      role: 'admin',
+      tripId: marked.tripId,
+      id: marked.id,
+      name: marked.name,
+      deletedAt: null,
+      restoredAt: marked.restoredAt,
+    });
+  }
+  const deletions = await loadDeletionsSafe(getStore);
+  const vacation = await findVkAdminVacation(db, tripId, { detail: true, includeFixtures, deletions });
   if (!vacation) return notFound(res);
   if (!action && req.method === 'GET') return send(res, 200, { ok: true, role: 'admin', vacation });
   const customerId = new URL(req.url, 'http://localhost').searchParams.get('customerId');
@@ -294,8 +350,10 @@ async function handleArtifacts(req, res, env, db, getStore, tripId, artifact, ca
 
 async function handleFeedbackRollup(req, res, env, db, getStore) {
   if (req.method !== 'GET') return methodNotAllowed(res);
-  const groups = await vkAdminGroups(db, { includeFixtures: vkAdminIncludeFixtureRoster(req, env) });
   const store = getStore();
+  const deletions = await loadVkAdminRunDeletions(store);
+  const groups = (await vkAdminGroups(db, { includeFixtures: vkAdminIncludeFixtureRoster(req, env), deletions }))
+    .filter((group) => !deletions.has(group.tripId));
   const entries = [];
   for (const group of groups) {
     const feedback = await loadFeedbackArtifact(store, group.tripId);
@@ -313,7 +371,6 @@ async function handleFeedbackRollup(req, res, env, db, getStore) {
 export function createVkAdminHandler({ database = vkAdminDatabase, storage = vkAdminStorage, capabilities } = {}) {
   return async function handler(req, res) {
     const env = process.env;
-    if (!isVkAdminAllowedHost(req, env)) return notFound(res);
     const { page, parts } = adminRequest(req);
     if (page && (!parts || !parts.length)) return serveAdminPage(res);
     if (!parts || !parts.length) return notFound(res);
@@ -323,7 +380,7 @@ export function createVkAdminHandler({ database = vkAdminDatabase, storage = vkA
     if (!session) return;
     const getStore = () => storage(env);
     try {
-      if (head === 'customers' && !id) return await handleCustomers(req, res, session, database(env), env);
+      if (head === 'customers' && !id) return await handleCustomers(req, res, session, database(env), env, getStore);
       if (head === 'customers' && id && action === 'artifacts' && !tail) {
         return await handleArtifacts(req, res, env, database(env), getStore, id, extra, capabilities);
       }

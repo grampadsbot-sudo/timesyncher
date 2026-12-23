@@ -1,0 +1,1 @@
+scripts/test_vk_typing_dots.mjs
