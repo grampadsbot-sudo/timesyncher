@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  GOAL_STATUSES,
   buildGenericAppManagerSnapshot,
   buildOpenThread,
   clipText,
@@ -178,7 +179,7 @@ function buildVkOpenThreads(signals, goals) {
     threads.push(buildOpenThread({
       id: `missing:${goal.id}`,
       label: `Confirm ${goal.label.toLowerCase()}`,
-      status: goal.status === 'in_progress' ? 'active' : 'open',
+      status: goal.status === 'partial' || goal.status === 'in_progress' ? 'active' : 'open',
       priority: 90,
       goalId: goal.id,
       field: goal.fields?.[0] || goal.id,
@@ -205,6 +206,11 @@ function buildAppGuidance({ selection, activeConfig, signals, goals }) {
     `Active focus: ${activeGoal.label} (${activeGoal.id}).`,
   ];
   if (selectedGuidance.text) parts.push(selectedGuidance.text);
+  if (selection.reason === 'partial_goal') {
+    const reasonBit = activeGoal.adequacyReason ? ` Missing detail: ${activeGoal.adequacyReason}.` : '';
+    const priorBit = activeGoal.lastQuestion ? ` Avoid repeating verbatim: "${activeGoal.lastQuestion}".` : '';
+    parts.push(`Previous answer for ${activeGoal.label} was partial; reframe from a different angle.${reasonBit}${priorBit}`);
+  }
   const { gaps } = signals;
   if (activeGoal.id === 'unscheduled_and_conflicts') {
     if (gaps.overlappingConflicts.length) {
@@ -240,8 +246,25 @@ export function evaluateVkAppConversationManager({
   const activeConfig = resolveVkGoalConfig(trip, tripOverrides);
   const signals = extractVkTravelerSignals({ trip, tripStateRevision, savedItems, priorTurns, customerTurn });
 
+  const goalPatches = tripOverrides?.goals && typeof tripOverrides.goals === 'object' && !Array.isArray(tripOverrides.goals)
+    ? tripOverrides.goals
+    : null;
+  const rawAddedById = new Map();
+  for (const list of [tripOverrides?.addGoals, tripOverrides?.addedGoals, tripOverrides?.midRunGoals]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (item && typeof item === 'object' && item.id) rawAddedById.set(String(item.id).trim(), item);
+    }
+  }
+
   const goals = activeConfig.allGoals.map((cfgGoal) => {
-    const status = goalStatusFor(cfgGoal.id, signals);
+    const addedRaw = rawAddedById.get(cfgGoal.id) || null;
+    const patchRaw = goalPatches?.[cfgGoal.id] && typeof goalPatches[cfgGoal.id] === 'object' && !Array.isArray(goalPatches[cfgGoal.id])
+      ? goalPatches[cfgGoal.id]
+      : null;
+    const meta = addedRaw || patchRaw ? { ...(addedRaw || {}), ...(patchRaw || {}) } : null;
+    const rawMetaStatus = meta?.status ? String(meta.status).trim().toLowerCase() : '';
+    const status = GOAL_STATUSES.includes(rawMetaStatus) ? rawMetaStatus : goalStatusFor(cfgGoal.id, signals);
     const doneWhen = DONE_WHEN_BY_ID.get(cfgGoal.id) || cfgGoal.goal;
     const entry = {
       id: cfgGoal.id,
@@ -253,6 +276,14 @@ export function evaluateVkAppConversationManager({
       fields: [...cfgGoal.fields],
     };
     if (typeof cfgGoal.priority === 'number') entry.priority = cfgGoal.priority;
+    if (meta) {
+      const rawReason = meta.adequacyReason ?? meta.adequacy_reason;
+      if (rawReason) entry.adequacyReason = rawReason;
+      if (Number.isInteger(meta.attempts) && meta.attempts >= 0) entry.attempts = meta.attempts;
+      if (Number.isInteger(meta.maxAttempts) && meta.maxAttempts > 0) entry.maxAttempts = meta.maxAttempts;
+      if (meta.targetField) entry.targetField = meta.targetField;
+      if (meta.lastQuestion) entry.lastQuestion = meta.lastQuestion;
+    }
     return entry;
   });
 
