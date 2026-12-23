@@ -243,3 +243,39 @@ html:has(main.app) footer[data-build-stamp="1"] { visibility: hidden; position: 
   align-self: end;
   flex-shrink: 0;
 }
+.bubble .typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 1.42em;
+  vertical-align: middle;
+}
+.bubble .typing-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.12;
+  animation: vk-typing-dot 1.2s ease-in-out infinite both;
+}
+.bubble .typing-dot:nth-child(1) { animation-delay: 0s; }
+.bubble .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.bubble .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes vk-typing-dot {
+  0%, 75%, 100% {
+    opacity: 0.12;
+    transform: translateY(0) scale(0.8);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble .typing-dot {
+    animation: none;
+    opacity: 0.7;
+    transform: none;
+  }
+}

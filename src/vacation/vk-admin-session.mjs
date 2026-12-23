@@ -111,7 +111,6 @@ function refuse(res, status, body) {
 }
 
 export function requireVkAdmin(req, res, env = process.env) {
-  if (!isVkAdminAllowedHost(req, env)) return refuse(res, 404, { error: 'not found' });
   if (!vkAdminConfigured(env)) return refuse(res, 503, { error: 'Admin sign-in is not configured.', code: 'admin_not_configured' });
   return readVkAdminSession(req, env) || refuse(res, 401, { error: 'Admin sign-in required.', code: 'admin_required' });
 }

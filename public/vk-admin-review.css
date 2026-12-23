@@ -2,12 +2,34 @@
 .admin-view-note { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.4; overflow-wrap: anywhere; }
 .admin-test-toggle { display: flex; align-items: center; gap: 6px; align-self: start; }
 .admin-test-toggle input { margin: 0; }
-.admin-group { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; }
+.admin-list-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.admin-group { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: start; }
 .admin-group header { display: grid; gap: 2px; min-width: 0; }
 .admin-group header small { color: var(--muted); }
 .admin-test-tag { display: inline-block; margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; background: var(--soft); font-size: 0.75rem; font-weight: 600; vertical-align: middle; }
+.admin-deleted-tag { display: inline-block; margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; background: #fdf2ef; border: 1px solid #d49a89; color: #9a2b2b; font-size: 0.75rem; font-weight: 600; vertical-align: middle; }
 .admin-group header .admin-coupon { font-size: 12px; font-weight: 700; color: var(--gold-strong); }
 .admin-open { grid-column: 2; grid-row: 1 / span 2; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--ink); font-weight: 750; padding: 8px 12px; }
+.admin-group-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.admin-group-actions .admin-open { grid-column: auto; grid-row: auto; min-height: 44px; }
+.admin-run-action { min-height: 44px; border: 1px solid #d49a89; border-radius: 8px; background: var(--panel); color: #9a2b2b; font-weight: 750; padding: 8px 10px; }
+.admin-run-action[data-restore-run] { color: #2d4a1e; border-color: #88a86f; }
+.admin-run-action:disabled { opacity: 0.55; }
+.admin-confirm-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center; padding: 12px; box-sizing: border-box; background: rgba(20, 16, 12, 0.45); }
+.admin-confirm { width: min(420px, 100%); max-height: calc(100vh - 24px); overflow: auto; box-sizing: border-box; padding: 16px; border-radius: 12px; background: #fff; color: var(--ink); display: grid; gap: 8px; }
+.admin-confirm h2 { margin: 0; font-size: 1.125rem; }
+.admin-confirm p { margin: 0; overflow-wrap: anywhere; }
+.admin-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.admin-confirm-actions button { flex: 1 1 140px; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 750; }
+.admin-confirm-actions [data-confirm-accept] { background: #9a2b2b; border-color: #9a2b2b; color: #fff; }
+.admin-confirm[data-confirm-action="restore"] [data-confirm-accept] { background: #2d4a1e; border-color: #2d4a1e; color: #fff; }
+@media (min-width: 700px) {
+  .admin-confirm-backdrop { align-items: center; }
+}
+@media (max-width: 480px) {
+  .admin-group { grid-template-columns: minmax(0, 1fr); }
+  .admin-group-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; }
+}
 .admin-empty { margin: 16px; color: var(--muted); }
 .admin-error { margin: 16px; padding: 12px 14px; border: 1px solid #c62828; border-radius: 8px; background: #ffebee; color: #b71c1c; }
 .site-pane[data-kind="customers"], .site-pane[data-kind="dialog"], .site-pane[data-kind="conversation"], .site-pane[data-kind="turns"], .site-pane[data-kind="chat"], .site-pane[data-kind="trip"] { background: var(--panel); }

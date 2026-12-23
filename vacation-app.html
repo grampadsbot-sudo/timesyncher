@@ -661,7 +661,7 @@
       const attachments = await Promise.all(state.attachments.map(filePayload));
       state.attachments = [];
       renderAttachments();
-      messages.insertAdjacentHTML('beforeend', `<article class="bubble" id="tsTyping" aria-live="polite" aria-busy="true"><small>Vacay Keepsake</small>…</article>`);
+      messages.insertAdjacentHTML('beforeend', `<article class="bubble" id="tsTyping" aria-live="polite" aria-busy="true"><small>Vacay Keepsake</small><span class="typing-dots" aria-hidden="true"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></span></article>`);
       if (!hadSite && currentTrip()?.id) startProgressPoll(currentTrip().id);
       const sendAbort = window.tsVacationAppRequest.beginChatSendAbort();
       try {

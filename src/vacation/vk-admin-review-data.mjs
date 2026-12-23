@@ -73,7 +73,7 @@ function fixtureGroups(includeFixtures) {
   return includeFixtures ? listVkAdminGroups().map((group) => ({ ...group, ...fixtureVisibility })) : [];
 }
 
-export async function vkAdminGroups(db, { includeFixtures = true } = {}) {
+export async function vkAdminGroups(db, { includeFixtures = true, deletions = null } = {}) {
   const fixtures = fixtureGroups(!db || includeFixtures);
   if (!db) return fixtures;
   const rows = await db`
@@ -87,6 +87,7 @@ export async function vkAdminGroups(db, { includeFixtures = true } = {}) {
     (Date.parse(b.sortAt) || 0) - (Date.parse(a.sortAt) || 0));
   const harnessStories = new Set();
   for (const group of groups) {
+    if (deletions?.has(group.tripId)) continue;
     const story = /^harness:[^:\s]+:([^:\s]+)$/.exec(group.harnessTag)?.[1];
     if (!story || harnessStories.has(story)) continue;
     harnessStories.add(story);
@@ -286,11 +287,13 @@ function computeTripCapabilities({ env, trip, hasOwner, emailHeld, serviceAvaila
 
 export async function findVkAdminVacation(db, id, {
   detail = false, includeModelRules = false, includeCapabilities = false, env = process.env, capabilities: capabilitiesFn = tripStateCapabilities,
-  includeFixtures = true,
+  includeFixtures = true, deletions = null,
 } = {}) {
+  const deletedAt = deletions?.get(String(id || ''))?.deletedAt || null;
+  const withDeleted = (record) => (deletedAt ? { ...record, deletedAt } : record);
   const fixture = !db || includeFixtures ? presentVkAdminVacation(id) : null;
   if (fixture) {
-    const group = { ...fixture, ...fixtureVisibility };
+    const group = withDeleted({ ...fixture, ...fixtureVisibility });
     const result = detail ? dialog(group, group.ledger || []) : group;
     if (!includeCapabilities) return result;
     return {
@@ -313,7 +316,7 @@ export async function findVkAdminVacation(db, id, {
     where t.id = ${id}
   `;
   if (!row) return null;
-  const group = { ...storedGroup(row), startDate: date(row.start_date), endDate: date(row.end_date) };
+  const group = withDeleted({ ...storedGroup(row), startDate: date(row.start_date), endDate: date(row.end_date) });
   if (!detail) return group;
   const [transcript, sessions, events] = await Promise.all([
     db`
