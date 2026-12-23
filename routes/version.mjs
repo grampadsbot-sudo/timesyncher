@@ -1,5 +1,11 @@
 import { checkoutConfigHealth } from '../src/vacation/checkout-pricing.mjs';
+import { hasDatabase } from '../src/vacation/db.mjs';
 import { headerValue, responseHeader } from '../src/vacation/http.mjs';
+import { includePrintMaps } from '../src/vacation/itinerary-minimums.mjs';
+import { checkoutEnv, stripeMode } from '../src/vacation/stripe-env.mjs';
+import { tripStateActionsEnabled } from '../src/vacation/trip-state-actions-enabled.mjs';
+import { isVkConversationManagerEnabled } from '../src/vacation/vk-conversation-manager.mjs';
+import { getWorkerHeartbeatStore, readWorkerHealth } from '../src/vacation/worker-heartbeat.mjs';
 
 const VERSION_POLL_CACHE_CONTROL = 'public, max-age=15, s-maxage=15, stale-while-revalidate=30';
 
@@ -9,6 +15,73 @@ function send(res, status, body, headers = {}) {
   for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
   if (!responseHeader(res, 'cache-control')) res.setHeader('cache-control', 'no-store');
   res.end(JSON.stringify(body));
+}
+
+function requestHost(req) {
+  return String(headerValue(req, 'x-forwarded-host') || headerValue(req, 'host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+}
+
+function isNonProductionRuntime(env = process.env, req = null) {
+  const vercelEnv = String(env?.VERCEL_ENV || '').trim().toLowerCase();
+  if (vercelEnv === 'preview' || vercelEnv === 'development') return true;
+  const host = requestHost(req);
+  const siteBase = String(
+    env?.TIMESYNCHER_SITE_BASE_URL || env?.SITE_BASE_URL || env?.VERCEL_PROJECT_PRODUCTION_URL || '',
+  ).trim().toLowerCase();
+  for (const candidate of [host, siteBase]) {
+    if (!candidate) continue;
+    if (
+      candidate.includes('staging') ||
+      candidate.includes('.vercel.app') ||
+      candidate.includes('localhost') ||
+      candidate.includes('127.0.0.1')
+    ) {
+      return true;
+    }
+  }
+  return vercelEnv !== 'production';
+}
+
+function flagEnabled(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  return normalized === '1' || normalized === 'true';
+}
+
+function buildVersionParity(env = process.env, req = null, { checkout = checkoutConfigHealth(env) } = {}) {
+  const host = requestHost(req);
+  const effectiveCheckoutEnv = checkoutEnv(env, host, req);
+  const liveStripeDisabled = effectiveCheckoutEnv.ALLOW_LIVE_STRIPE !== 'true';
+  const stripeTestMode = stripeMode(effectiveCheckoutEnv) === 'test' && liveStripeDisabled;
+  const outboundEmailStubbed = env?.TIMESYNCHER_HARNESS_STUB_OUTBOUND === '1';
+  const nonProductionHost = isNonProductionRuntime(env, req);
+
+  const testSafety = {
+    stripeTestMode: Boolean(stripeTestMode),
+    liveStripeDisabled: Boolean(liveStripeDisabled),
+    outboundEmailStubbed: Boolean(outboundEmailStubbed),
+    nonProductionHost: Boolean(nonProductionHost),
+  };
+
+  const parityFlags = {
+    conversationManager: Boolean(isVkConversationManagerEnabled(null, { env })),
+    tripStateActions: Boolean(tripStateActionsEnabled({ env })),
+    vkBotMcp: Boolean(flagEnabled(env?.TIMESYNCHER_VK_BOT_MCP)),
+    searchBotPrimary: Boolean(env?.VK_SEARCH_BOT_PRIMARY !== '0'),
+    neonSearchBackend: Boolean(String(env?.SEARCH_BACKEND || '').trim().toLowerCase() === 'neon'),
+    style2IncludeMaps: Boolean(includePrintMaps({}, env)),
+    checkoutConfigOk: Boolean(checkout?.ok),
+    databaseConfigured: Boolean(hasDatabase(env)),
+    workerAuthConfigured: Boolean(String(env?.TIMESYNCHER_WORKER_TOKEN || '').trim()),
+    emailConfigured: Boolean(String(env?.RESEND_API_KEY || env?.TIMESYNCHER_RESEND_API_KEY || '').trim()),
+    dossierTestImpls: Boolean(env?.TIMESYNCHER_DOSSIER_TEST_IMPLS === '1'),
+    adminFixtureRoster: Boolean(String(env?.VK_ADMIN_FIXTURE_ROSTER || '').trim()) && !env?.VERCEL && !env?.VERCEL_ENV,
+    ...testSafety,
+  };
+
+  return { parityFlags, testSafety };
 }
 
 export function buildSha(env = process.env) {
@@ -33,24 +106,37 @@ export function buildStampCustomerHideHeadMarkup() {
   return `<link rel="stylesheet" href="${BUILD_STAMP_CUSTOMER_HIDE_CSS}" />\n<script src="${BUILD_STAMP_CUSTOMER_HIDE_JS}"></script>`;
 }
 
-export default function handler(req, res) {
+export default async function handler(req, res) {
   if (req.method !== 'GET') return send(res, 405, { ok: false, error: 'method not allowed' });
   const url = new URL(req.url || '/', 'https://timesyncher.com');
   const poll = url.searchParams.get('poll') === '1';
   const sha = buildSha();
   const etag = `"${sha || 'missing'}"`;
   const ifNoneMatch = headerValue(req, 'if-none-match');
-  if (ifNoneMatch && ifNoneMatch === etag) {
+  if (poll && ifNoneMatch && ifNoneMatch === etag) {
     res.statusCode = 304;
     res.setHeader('etag', etag);
     res.setHeader('cache-control', VERSION_POLL_CACHE_CONTROL);
     return res.end();
   }
-  const body = poll
-    ? { ok: true, sha }
-    : { ok: true, sha, checkout: checkoutConfigHealth(process.env) };
-  return send(res, 200, body, {
+  if (poll) {
+    return send(res, 200, { ok: true, sha }, {
+      etag,
+      'cache-control': VERSION_POLL_CACHE_CONTROL,
+    });
+  }
+  const checkout = checkoutConfigHealth(process.env);
+  const { parityFlags, testSafety } = buildVersionParity(process.env, req, { checkout });
+  const { workers } = await readWorkerHealth(getWorkerHeartbeatStore({ env: process.env }));
+  return send(res, 200, {
+    ok: true,
+    sha,
+    checkout,
+    parityFlags,
+    workers,
+    testSafety,
+  }, {
     etag,
-    'cache-control': poll ? VERSION_POLL_CACHE_CONTROL : 'no-store',
+    'cache-control': 'no-store',
   });
 }

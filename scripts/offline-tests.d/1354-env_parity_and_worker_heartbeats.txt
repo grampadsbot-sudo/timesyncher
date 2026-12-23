@@ -1,0 +1,2 @@
+scripts/test_env_parity.mjs
+scripts/test_worker_heartbeat.mjs
