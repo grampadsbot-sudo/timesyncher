@@ -3,6 +3,13 @@ import { sql } from '../src/vacation/db.mjs';
 import { cleanText, headerValue, readJson, sendJson } from '../src/vacation/http.mjs';
 import { insertTripThing } from '../src/vacation/trip-things.mjs';
 import { classifyTurnWithModel } from '../src/vacation/turn-tags.mjs';
+import {
+  VK_WORKER_ROLES,
+  getWorkerHeartbeatStore,
+  isWorkerRole,
+  recordWorkerHeartbeat,
+  resolveWorkerRole,
+} from '../src/vacation/worker-heartbeat.mjs';
 
 async function claimJobs(db, { workerId, limit }) {
   const rows = await db`
@@ -174,16 +181,30 @@ async function persistArtifacts(db, row, result) {
   }
 }
 
+function heartbeatRoleForRequest({ explicitRole = '', workerId = 'TimeStopper' } = {}) {
+  const cleanedExplicit = cleanText(explicitRole, 64);
+  if (cleanedExplicit) {
+    return resolveWorkerRole(cleanedExplicit, { roles: VK_WORKER_ROLES });
+  }
+  return resolveWorkerRole(workerId, { roles: VK_WORKER_ROLES, fallbackRole: VK_WORKER_ROLES[0] }) || VK_WORKER_ROLES[0];
+}
+
 export default async function handler(req, res) {
   try {
     requireWorkerAuth(req, process.env);
     const db = sql(process.env);
+    const heartbeatStore = getWorkerHeartbeatStore({ db, env: process.env });
 
     if (req.method === 'GET') {
       const url = new URL(req.url || '/', 'https://timesyncher.com');
       const workerId = cleanText(url.searchParams.get('workerId') || 'TimeStopper', 120);
+      const role = heartbeatRoleForRequest({
+        explicitRole: url.searchParams.get('role') || url.searchParams.get('workerRole') || '',
+        workerId,
+      });
       const limit = Math.max(1, Math.min(10, Number.parseInt(url.searchParams.get('limit') || '1', 10)));
       const jobs = await claimJobs(db, { workerId, limit });
+      if (role) await recordWorkerHeartbeat(heartbeatStore, role);
       if (!jobs.length) {
         const etag = '"worker-jobs-empty"';
         if (headerValue(req, 'if-none-match') === etag) {
@@ -201,7 +222,27 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readJson(req);
+      if (cleanText(body.action, 40) === 'heartbeat') {
+        const explicitRole = cleanText(body.role || body.workerRole || body.worker_role, 64);
+        const role = explicitRole
+          ? resolveWorkerRole(explicitRole, { roles: VK_WORKER_ROLES })
+          : resolveWorkerRole(body.workerId || body.worker_id || 'TimeStopper', {
+            roles: VK_WORKER_ROLES,
+            fallbackRole: VK_WORKER_ROLES[0],
+          });
+        if (!isWorkerRole(role, VK_WORKER_ROLES)) {
+          return sendJson(res, 400, { ok: false, error: 'invalid worker role.' });
+        }
+        const heartbeat = await recordWorkerHeartbeat(heartbeatStore, role, { throttleMs: 0 });
+        return sendJson(res, 200, { ok: true, heartbeat });
+      }
       const result = await completeJob(db, body);
+      const workerId = cleanText(body.workerId || body.worker_id || 'TimeStopper', 120);
+      const role = heartbeatRoleForRequest({
+        explicitRole: body.role || body.workerRole || body.worker_role || '',
+        workerId,
+      });
+      if (role) await recordWorkerHeartbeat(heartbeatStore, role);
       return sendJson(res, 200, { ok: true, ...result });
     }
 
