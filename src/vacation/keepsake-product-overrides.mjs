@@ -2,6 +2,7 @@ import { isLodgingStay } from './intake-lodging-stay.mjs';
 import { transportKind } from './intake-transport-kind.mjs';
 import { normalizeThingType, resolveThingType } from './timeline-icons.mjs';
 import { resolveThingLogoUrl, isPlaceholderLogoUrl } from './thing-logo-capture.mjs';
+import { isGroundingRedirectUrl, stripGroundingRedirectLinks } from '../../lib/shared/grounding-url.js';
 
 function text(value) {
   return String(value || '').trim();
@@ -77,21 +78,47 @@ function copyBlank(next, key, ...values) {
   }
 }
 
+function safeUrlCandidate(value) {
+  const raw = text(value);
+  return raw && !isGroundingRedirectUrl(raw) ? raw : '';
+}
+
 function applySourcedFields(place = {}, override = {}) {
   const source = sourceObject(override.source, place.source, override.sourceRecord, place.sourceRecord);
   const next = { ...override };
-  copyBlank(next, 'url', place.url, place.website, place.source_url, source?.url, source?.website);
-  copyBlank(next, 'website', place.website, place.url, place.source_url, source?.website, source?.url);
+  if (isGroundingRedirectUrl(next.url)) delete next.url;
+  if (isGroundingRedirectUrl(next.website)) delete next.website;
+  copyBlank(
+    next,
+    'url',
+    safeUrlCandidate(place.url),
+    safeUrlCandidate(place.website),
+    safeUrlCandidate(place.source_url),
+    safeUrlCandidate(source?.url),
+    safeUrlCandidate(source?.website),
+  );
+  copyBlank(
+    next,
+    'website',
+    safeUrlCandidate(place.website),
+    safeUrlCandidate(place.url),
+    safeUrlCandidate(place.source_url),
+    safeUrlCandidate(source?.website),
+    safeUrlCandidate(source?.url),
+  );
   const logoCandidates = [
     place.logoUrl,
     place.image_url,
     source?.logoUrl,
     source?.logo,
-  ].filter((value) => text(value) && !isPlaceholderLogoUrl(value));
+  ].filter((value) => text(value) && !isPlaceholderLogoUrl(value) && !isGroundingRedirectUrl(value));
   if (logoCandidates.length) copyBlank(next, 'logoUrl', ...logoCandidates);
   copyBlank(next, 'summary', place.summary, source?.summary);
   copyBlank(next, 'longDetails', place.longDetails, source?.longDetails, source?.details);
   copyBlank(next, 'happyHourDetails', place.happyHourDetails, source?.happyHourDetails);
+  if (typeof next.summary === 'string') next.summary = stripGroundingRedirectLinks(next.summary);
+  if (typeof next.longDetails === 'string') next.longDetails = stripGroundingRedirectLinks(next.longDetails);
+  if (typeof next.happyHourDetails === 'string') next.happyHourDetails = stripGroundingRedirectLinks(next.happyHourDetails);
   copyBlank(next, 'neighborhood', place.neighborhood, source?.neighborhood);
   if ((!Array.isArray(next.happyHourSources) || !next.happyHourSources.length) && Array.isArray(source?.happyHourSources)) {
     copyBlank(next, 'happyHourSources', source.happyHourSources);
@@ -117,7 +144,7 @@ export function applyProductKeepsakeOverrides(shared = {}) {
   };
   for (const place of next.places) {
     const key = `place:${place.id}`;
-    const override = { ...(next.thingOverrides[key] || {}) };
+    let override = { ...(next.thingOverrides[key] || {}) };
     const category = productThingCategory(place, override);
     override.category = category;
     const coords = resolveThingCoords(place, override);
@@ -127,7 +154,7 @@ export function applyProductKeepsakeOverrides(shared = {}) {
       if (finiteCoord(place.lat) == null) place.lat = coords[0];
       if (finiteCoord(place.lng) == null) place.lng = coords[1];
     }
-    Object.assign(override, applySourcedFields(place, override));
+    override = applySourcedFields(place, override);
     if (!text(override.logoUrl)) {
       const logoUrl = resolveThingLogoUrl(place, override);
       if (logoUrl) override.logoUrl = logoUrl;

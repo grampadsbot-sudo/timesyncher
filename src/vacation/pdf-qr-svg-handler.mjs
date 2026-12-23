@@ -1,4 +1,5 @@
 import { qrSvg } from './qr-svg.mjs';
+import { isGroundingRedirectUrl } from '../../lib/shared/grounding-url.js';
 
 export const PDF_QR_SIZE = 182;
 const MAX_QR_CHARS = 2048;
@@ -12,6 +13,7 @@ export function allowedQrPayload(value = '') {
   const text = String(value || '');
   if (!text || text.length > MAX_QR_CHARS) return false;
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) return false;
+  if (isGroundingRedirectUrl(text)) return false;
   return /^(https?:\/\/|\/api\/bind-thing-media\b|\/shared\/)/i.test(text);
 }
 
