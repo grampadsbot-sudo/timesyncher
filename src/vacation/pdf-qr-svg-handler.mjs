@@ -1,5 +1,5 @@
 import { qrSvg } from './qr-svg.mjs';
-import { isGroundingRedirectUrl } from '../../lib/shared/grounding-url.js';
+import { isGroundingRedirectUrl } from './grounding-url.mjs';
 
 export const PDF_QR_SIZE = 182;
 const MAX_QR_CHARS = 2048;

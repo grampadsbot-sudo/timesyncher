@@ -1,4 +1,4 @@
-import { isGroundingRedirectUrl, publicSourceUrl } from '../../lib/shared/grounding-url.js';
+import { isGroundingRedirectUrl, publicSourceUrl } from './grounding-url.mjs';
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const HEAD_FALLBACK_STATUSES = new Set([403, 405, 501]);

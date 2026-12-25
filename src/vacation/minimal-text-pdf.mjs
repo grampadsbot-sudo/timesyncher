@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { stripGroundingRedirectLinks } from '../../lib/shared/grounding-url.js';
+import { stripGroundingRedirectLinks } from './grounding-url.mjs';
 
 const FONT_URL = new URL('./pdf-fonts/DejaVuSans.ttf', import.meta.url);
 

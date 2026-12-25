@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from '../../lib/shared/grounding-url.js';
+import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
 import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
 
 const execFileAsync = promisify(execFile);

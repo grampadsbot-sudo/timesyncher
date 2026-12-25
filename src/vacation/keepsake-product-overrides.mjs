@@ -2,7 +2,7 @@ import { isLodgingStay } from './intake-lodging-stay.mjs';
 import { transportKind } from './intake-transport-kind.mjs';
 import { normalizeThingType, resolveThingType } from './timeline-icons.mjs';
 import { resolveThingLogoUrl, isPlaceholderLogoUrl } from './thing-logo-capture.mjs';
-import { isGroundingRedirectUrl, stripGroundingRedirectLinks } from '../../lib/shared/grounding-url.js';
+import { isGroundingRedirectUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
 
 function text(value) {
   return String(value || '').trim();

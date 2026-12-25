@@ -6,7 +6,7 @@ import { parseReviewStars, resolveDossierReviewRatings } from './dossier-review-
 import { claimTextSupportedByPage, claimTextWasRejected, claimTextVerdictEligible } from './dossier-claim-support.mjs';
 import { stripIntakePresentationFragments } from './dossier-intake-presentation-strip.mjs';
 import { runVkNeonSearch, vkSearchBackend } from './vk-neon-search.mjs';
-import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from '../../lib/shared/grounding-url.js';
+import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
 import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
 
 export { vkSearchBackend };

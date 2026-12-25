@@ -6,7 +6,7 @@ import {
   isGroundingRedirectUrl,
   publicSourceUrl,
   stripGroundingRedirectLinks,
-} from '../../lib/shared/grounding-url.js';
+} from './grounding-url.mjs';
 
 const VERIFIED_PLACE_SOURCES = new Set([
   'prior_db',
