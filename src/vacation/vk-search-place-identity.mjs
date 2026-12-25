@@ -16,6 +16,7 @@ import {
 import { intakeLodgingLookupQuery } from './intake-lodging-lookup.mjs';
 import { placePersistCategory } from './intake-car-category.mjs';
 import { runVkNeonSearch, vkSearchBackend } from './vk-neon-search.mjs';
+import { publicSourceUrl } from './grounding-url.mjs';
 
 const STREET_ADDRESS_RE = /\b\d{1,5}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,5}\s+(?:St|Street|Ave|Avenue|Blvd|Boulevard|Dr|Drive|Rd|Road|Way|Ln|Lane|Pkwy|Parkway|Pl|Place|Ct|Court|Cir|Circle|Hwy|Highway|Ter|Terrace|Square|Sq|Loop|Trail|Trl)\.?(?:,\s*[A-Za-z.'-]+(?:\s+[A-Za-z.'-]+){0,3}){1,2},\s*[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?\b/;
 const LABELED_ADDRESS_RE = /\bAddress\s*:\s*([^\n;|]{10,160})/i;
@@ -31,14 +32,7 @@ function finite(value) {
 }
 
 function publicHttpUrl(value) {
-  try {
-    const parsed = new URL(text(value, 1000));
-    if (!['http:', 'https:'].includes(parsed.protocol)) return '';
-    if (parsed.username || parsed.password) return '';
-    return parsed.toString();
-  } catch {
-    return '';
-  }
+  return publicSourceUrl(text(value, 1000));
 }
 
 function validCoords(lat, lng) {
@@ -342,7 +336,7 @@ async function fetchVkSearchPayload(placeRequest, { env = process.env, fetchImpl
   if (vkSearchBackend(env) === 'neon') {
     return {
       configured: true,
-      payload: await (neonSearchImpl || runVkNeonSearch)(placeRequest, { env, mode: 'identity' }),
+      payload: await (neonSearchImpl || runVkNeonSearch)(placeRequest, { env, mode: 'identity', fetchImpl }),
     };
   }
   const wakeUrl = text(env?.VK_SEARCH_WAKE_URL, 1000);

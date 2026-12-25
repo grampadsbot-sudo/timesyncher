@@ -6,6 +6,8 @@ import { parseReviewStars, resolveDossierReviewRatings } from './dossier-review-
 import { claimTextSupportedByPage, claimTextWasRejected, claimTextVerdictEligible } from './dossier-claim-support.mjs';
 import { stripIntakePresentationFragments } from './dossier-intake-presentation-strip.mjs';
 import { runVkNeonSearch, vkSearchBackend } from './vk-neon-search.mjs';
+import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
+import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
 
 export { vkSearchBackend };
 
@@ -35,15 +37,47 @@ export function vkSearchWakeHeaders(env = process.env, extra = {}) {
 }
 const list = (value) => Array.isArray(value) ? value : [];
 function publicUrl(value) {
-  try {
-    const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
-  } catch { return false; }
+  return Boolean(publicSourceUrl(value));
 }
-const sourcesOf = (result) => list(result?.sources).filter((source) => publicUrl(source?.url));
+function lookupResolvedUrl(value, resolvedUrls) {
+  const raw = text(value);
+  if (!raw) return '';
+  if (!isGroundingRedirectUrl(raw)) return publicSourceUrl(raw);
+  if (resolvedUrls instanceof Map) {
+    return publicSourceUrl(resolvedUrls.get(raw) || '');
+  }
+  return '';
+}
+function partitionSources(result, resolvedUrls) {
+  const publicSources = [];
+  const titleOnlySources = [];
+  const seenTitles = new Set();
+  for (const source of list(result?.sources)) {
+    if (!source || typeof source !== 'object') continue;
+    const finalUrl = lookupResolvedUrl(source.url, resolvedUrls);
+    const title = stripGroundingRedirectLinks(text(source.title));
+    const body = stripGroundingRedirectLinks(typeof source.text === 'string' ? source.text : '');
+    const snippet = stripGroundingRedirectLinks(typeof source.snippet === 'string' ? source.snippet : '');
+    if (finalUrl) {
+      publicSources.push({ ...source, url: finalUrl, title, text: body, snippet });
+      continue;
+    }
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seenTitles.has(key)) continue;
+    seenTitles.add(key);
+    titleOnlySources.push({
+      title,
+      url: null,
+      ...(typeof source.fetchedAt === 'string' && Number.isFinite(Date.parse(source.fetchedAt)) ? { fetchedAt: source.fetchedAt } : {}),
+    });
+  }
+  return { publicSources, titleOnlySources };
+}
+const sourcesOf = (result, resolvedUrls = null) => partitionSources(result, resolvedUrls).publicSources;
 const normalizeWhitespace = (value) => String(value || '').toLowerCase().replace(/['']/g, "'").replace(/\s+/g, ' ').trim();
 const sourceSearchText = (source) => [source?.title, source?.text, source?.snippet].filter(text).join('\n');
-const claimBody = (claim) => typeof claim === 'string' ? text(claim) : text(claim?.claim || claim?.text);
+const claimBody = (claim) => stripGroundingRedirectLinks(typeof claim === 'string' ? text(claim) : text(claim?.claim || claim?.text));
 
 function resolveStringClaimBody(body, sources) {
   const claimBody = text(body);
@@ -70,17 +104,18 @@ function normalizeFieldClaimEntry(claim, sources) {
   return null;
 }
 
-export function isThinVkSearchResult(result) {
-  return !sourcesOf(result).length && !result?.rating?.primary && !list(result?.summaryClaims).length;
+export function isThinVkSearchResult(result, { resolvedUrls = null } = {}) {
+  return !sourcesOf(result, resolvedUrls).length && !result?.rating?.primary && !list(result?.summaryClaims).length;
 }
 
-export function vkSearchClaimSupportOk(result) {
+export function vkSearchClaimSupportOk(result, { resolvedUrls = null } = {}) {
   if (result?.voicePass?.claimSupportOk !== true) return false;
-  const sources = sourcesOf(result);
+  const sources = sourcesOf(result, resolvedUrls);
   const urls = new Set(sources.map((source) => source.url));
   return list(result?.summaryClaims).every((claim) => {
     if (typeof claim === 'string') return resolveStringClaimBody(claim, sources) !== null;
-    return Boolean(claim?.sourceUrl && urls.has(claim.sourceUrl));
+    const resolved = lookupResolvedUrl(claim?.sourceUrl, resolvedUrls);
+    return Boolean(resolved && urls.has(resolved));
   });
 }
 
@@ -147,12 +182,15 @@ function ratingTupleMatchesQuote({ site, average, count, scale, quote }) {
   return Boolean(tuple && tuple[0] === average && tuple[1] === scale && tuple[2] === count);
 }
 
-export function vkSearchResultToDossier(result = {}, place = {}) {
-  const thin = isThinVkSearchResult(result);
-  const supported = vkSearchClaimSupportOk(result);
+export function vkSearchResultToDossier(result = {}, place = {}, { resolvedUrls = null } = {}) {
+  const thin = isThinVkSearchResult(result, { resolvedUrls });
+  const supported = vkSearchClaimSupportOk(result, { resolvedUrls });
   const voiceAllowed = result?.voicePass?.claimSupportOk !== false;
-  const thing = text(place.title || place.name || result.thingName);
-  const sources = thin ? [] : sourcesOf(result);
+  const thing = stripGroundingRedirectLinks(text(place.title || place.name || result.thingName));
+  const partitioned = partitionSources(result, resolvedUrls);
+  const sources = thin ? [] : partitioned.publicSources;
+  const titleOnlySources = partitioned.titleOnlySources;
+  const resolveUrl = (value) => lookupResolvedUrl(value, resolvedUrls);
   const pages = sources.map((source) => ({
     url: source.url,
     fetchedAt: source.fetchedAt,
@@ -162,10 +200,14 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
   }));
   const dossier = {
     thing, pages, fields: {},
+    ...(titleOnlySources.length ? { titleOnlySources } : {}),
     attempts: [{ provider: result.provider || VK_SEARCH_PROVIDER, kind: VK_SEARCH_PROVIDER,
       stage: 'discovery', status: thin ? 'thin' : supported ? 'ok' : 'claim_support_failed', botId: VK_SEARCH_BOT_ID }],
   };
-  const pageIndex = (url) => pages.findIndex((page) => page.url === url);
+  const pageIndex = (url) => {
+    const resolved = resolveUrl(url);
+    return resolved ? pages.findIndex((page) => page.url === resolved) : -1;
+  };
   const rawInputClaims = list(result.summaryClaims);
   const inputClaims = rawInputClaims
     .map((claim) => normalizeSummaryClaimEntry(claim, sources))
@@ -174,10 +216,10 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
   const rejected = rawInputClaims.filter((claim) => !voiceAllowed || claim?.supported === false)
     .map((claim) => claimBody(claim)).filter(Boolean);
   for (const page of pages) {
-    page.inputClaimVerdicts = inputClaims.filter((claim) => claim?.sourceUrl === page.url && Object.hasOwn(claim, 'supported'))
+    page.inputClaimVerdicts = inputClaims.filter((claim) => resolveUrl(claim?.sourceUrl) === page.url && Object.hasOwn(claim, 'supported'))
       .map((claim) => ({ text: claimBody(claim), supported: typeof claim.supported === 'boolean' ? claim.supported : null }));
     page.rejectedClaimTexts = [...rejected];
-    page.summaryExcerptAllowed = voiceAllowed && !inputClaims.some((claim) => claim?.supported === false && claim.sourceUrl === page.url);
+    page.summaryExcerptAllowed = voiceAllowed && !inputClaims.some((claim) => claim?.supported === false && resolveUrl(claim.sourceUrl) === page.url);
   }
   const pageSupports = (index, value) => voiceAllowed && typeof pages[index]?.fetchedAt === 'string'
     && Number.isFinite(Date.parse(pages[index].fetchedAt))
@@ -185,9 +227,9 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
     && claimTextSupportedByPage(value, pages[index].text);
   const mapWrittenField = (raw, fieldKey = '') => {
     if (!raw || typeof raw !== 'object') return null;
-    const value = stripIntakePresentationFragments(text(raw.value), {
+    const value = stripGroundingRedirectLinks(stripIntakePresentationFragments(text(raw.value), {
       category: place.category || place.category_name,
-    });
+    }));
     const rows = list(raw.claims);
     if (!value && !rows.length) return null;
     const claims = rows.flatMap((entry) => {
@@ -227,7 +269,7 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
   };
   const hint = (key, raw, sourceUrl) => {
     if (raw && typeof raw === 'object' && !verdictEligible(raw)) return;
-    const value = text(raw?.value ?? raw);
+    const value = stripGroundingRedirectLinks(text(raw?.value ?? raw));
     const explicit = raw?.sourceUrl || sourceUrl;
     const claim = claims.find((row) => claimBody(row).includes(value) && pageSupports(pageIndex(row.sourceUrl), value));
     const official = sources.findIndex((source) => !/yelp\.|google\.|tripadvisor\./i.test(new URL(source.url).hostname));
@@ -243,7 +285,7 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
     if (dossier.fields.itineraryNote) dossier.itineraryNote = dossier.fields.itineraryNote.value;
   }
   const reviews = [1, 2, 3, 4].flatMap((n) => {
-    const body = text(result[`review${n}`]);
+    const body = stripGroundingRedirectLinks(text(result[`review${n}`]));
     if (!body || claimTextWasRejected(body, rejected) || personFramedReview(body)) return [];
     const pasted = [body, ...body.split(/(?<=[.!?])\s+/)]
       .filter((row) => row.split(/\s+/).length >= 8)
@@ -251,7 +293,7 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
     if (pasted) return [];
     const lineUrl = text(result[`review${n}SourceUrl`]);
     const supportClaims = list(result[`review${n}Claims`]).flatMap((raw) => {
-      const quote = text(typeof raw === 'string' ? raw : raw?.text);
+      const quote = stripGroundingRedirectLinks(text(typeof raw === 'string' ? raw : raw?.text));
       const index = pageIndex(text(raw?.sourceUrl) || lineUrl);
       if (!quote || index < 0 || claimTextWasRejected(quote, rejected) || !pageSupports(index, quote)) return [];
       return [{ text: quote, sourceUrl: pages[index].url, pages: [`p${index + 1}`], supported: true }];
@@ -304,7 +346,7 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
     const average = Number(evidence.average);
     const count = Number(evidence.count);
     const scale = Number(evidence.scale);
-    const quote = text(evidence.quote);
+    const quote = stripGroundingRedirectLinks(text(evidence.quote));
     const index = text(evidence.sourceUrl) ? pageIndex(text(evidence.sourceUrl)) : -1;
     if (['yelp', 'google', 'tripadvisor', 'trip.com', 'restaurantji', 'exa'].includes(site)
       && [5, 10].includes(scale) && average > 0 && average <= scale && Number.isInteger(count) && count > 0
@@ -324,7 +366,7 @@ export function vkSearchResultToDossier(result = {}, place = {}) {
 
 async function defaultVkSearchImpl(place, { env, fetchImpl, neonSearchImpl }) {
   if (vkSearchBackend(env) === 'neon') {
-    return (neonSearchImpl || runVkNeonSearch)(place, { env, mode: 'dossier' });
+    return (neonSearchImpl || runVkNeonSearch)(place, { env, mode: 'dossier', fetchImpl });
   }
   if (env.VK_SEARCH_WAKE_URL) {
     const response = await fetchImpl(env.VK_SEARCH_WAKE_URL, {
@@ -342,7 +384,8 @@ async function defaultVkSearchImpl(place, { env, fetchImpl, neonSearchImpl }) {
 export async function gatherVkSearchEvidence(place, { vkSearchImpl, neonSearchImpl, env = process.env, fetchImpl = globalThis.fetch } = {}) {
   try {
     const result = await (vkSearchImpl || defaultVkSearchImpl)(place, { env, fetchImpl, neonSearchImpl });
-    return vkSearchResultToDossier(result || {}, place);
+    const resolvedUrls = await resolveDossierGroundingRedirects(result || {}, { fetchImpl });
+    return vkSearchResultToDossier(result || {}, place, { resolvedUrls });
   } catch (error) {
     const dossier = vkSearchResultToDossier({}, place);
     dossier.attempts[0].error = String(error?.message || error).slice(0, 120);

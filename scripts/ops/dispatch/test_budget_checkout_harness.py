@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,18 @@ class BudgetCheckoutHarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / 'checkout'
             tsv_dispatch.budget_checkout(ROOT, self.head, dest, node_modules_from=ROOT)
+            budget = tsv_dispatch.fill_budget(dest, MINIMAL_SHARED)
+            self.assertIsInstance(budget, list)
+
+    def test_src_fixture_checkout_driver_exits_zero_without_lib(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / 'checkout'
+            dest.mkdir()
+            shutil.copytree(ROOT / 'src', dest / 'src')
+            shutil.copytree(ROOT / 'scripts' / 'fixtures', dest / 'scripts' / 'fixtures')
+            tsv_dispatch.materialize_budget_driver(ROOT, self.head, dest)
+            tsv_dispatch.link_node_modules(ROOT, dest)
+            self.assertFalse((dest / 'lib').exists())
             budget = tsv_dispatch.fill_budget(dest, MINIMAL_SHARED)
             self.assertIsInstance(budget, list)
 
