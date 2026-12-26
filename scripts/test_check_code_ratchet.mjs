@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -339,6 +340,24 @@ writeTree(importerDir, {
 }, []);
 const importerDead = scanRoots(importerDir).filter((finding) => finding.rule === 'DEAD-CODE' && finding.file === 'src/client-lib.mjs');
 assert.deepEqual(importerDead.map((finding) => finding.symbol), ['export:stillDead']);
+
+const vendorDir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-ratchet-vendored-'));
+const vendorBody = 'export const vendoredOnly = 1;\n';
+const vendorSha = createHash('sha256').update(vendorBody).digest('hex');
+writeTree(vendorDir, {
+  'lib/vendored.js': vendorBody,
+  'lib/tampered.js': `${vendorBody}export const extra = 2;\n`,
+  'lib/shared-used.js': 'export const viaShared = 1;\nexport const sharedDead = 1;\n',
+  'public/shared-admin/view.js': 'import { viaShared } from "../../lib/shared-used.js";\nexport const v = viaShared;\n',
+  'public/shared-admin/SHA256SUMS': `${vendorSha}  lib/vendored.js\n${vendorSha}  lib/tampered.js\n`,
+}, []);
+assert.deepEqual(scanRoots(vendorDir).filter((f) => f.rule === 'DEAD-CODE').map((f) => [f.file, f.symbol]), [
+  ['lib/shared-used.js', 'export:sharedDead'],
+  ['lib/tampered.js', 'export:extra'],
+  ['lib/tampered.js', 'export:vendoredOnly'],
+  ['lib/tampered.js', 'file'],
+]);
+fs.rmSync(vendorDir, { recursive: true, force: true });
 
 const recorded = repoWithBase([
   entry('NO-EMPTY-CATCH', 'src/vacation/catch.mjs', 'empty-catch'),
