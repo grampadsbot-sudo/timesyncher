@@ -50,7 +50,7 @@ function adminPageHtml() {
   if (end === -1) throw new Error('owner shell head missing');
   const head = shell.slice(0, end).replace(/<title>[^<]*<\/title>/, '<title>Vacay Keepsake admin</title>');
   const scripts = ADMIN_SCRIPTS.map((src) => `  <script src="${src}"></script>`).join('\n');
-  return `${head}  <meta name="robots" content="noindex" />\n  <link rel="stylesheet" href="/vk-admin-review.css" />\n</head>\n<body>\n  <div id="root"></div>\n${scripts}\n  <script>window.startVkAdminReview(document.getElementById('root'));</script>\n</body>\n</html>\n`;
+  return `${head}  <meta name="robots" content="noindex" />\n  <link rel="stylesheet" href="/vk-admin-review.css" />\n</head>\n<body>\n  <div id="root"></div>\n${scripts}\n  <script type="module">import { vkAdminShell } from '/vk-admin-app-config.js'; window.startVkAdminReview(document.getElementById('root'), vkAdminShell());</script>\n</body>\n</html>\n`;
 }
 
 function serveAdminPage(res) {
@@ -132,9 +132,16 @@ async function handleCustomers(req, res, session, db, env, getStore) {
 }
 
 async function handleCustomer(req, res, env, session, tripId, action, db, getStore) {
-  const allowedActions = new Set(['open', 'delete', 'restore']);
+  const allowedActions = new Set(['open', 'clear', 'delete', 'restore']);
   if ((!action && req.method !== 'GET') || (action && (!allowedActions.has(action) || req.method !== 'POST'))) {
     return methodNotAllowed(res);
+  }
+  if (action === 'clear') {
+    const body = jsonRequest(req) ? await readBody(req) : {};
+    const drop = new Set([tripId, ...(Array.isArray(body.ids) ? body.ids.map(String) : [])]);
+    const opened = session.opened.filter((id) => !drop.has(id));
+    writeVkAdminSession(res, req, { ...session, opened }, env);
+    return send(res, 200, { ok: true, role: 'admin', opened });
   }
   const includeFixtures = vkAdminIncludeFixtureRoster(req, env);
   if (action === 'delete' || action === 'restore') {

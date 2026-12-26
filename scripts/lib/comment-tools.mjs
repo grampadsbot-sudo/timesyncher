@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -27,6 +28,23 @@ const COMMENT_PATH_PREFIX_ALLOW = [
   'scripts/fixtures/code-ratchet/',
   'public/assets/',
 ];
+
+export const VENDOR_MANIFEST = 'public/shared-admin/SHA256SUMS';
+
+export function vendoredFiles(rootDir = '.') {
+  const found = new Set();
+  const manifest = path.join(rootDir, VENDOR_MANIFEST);
+  if (!fs.existsSync(manifest)) return found;
+  for (const line of fs.readFileSync(manifest, 'utf8').split('\n')) {
+    const row = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
+    const rel = row ? path.posix.normalize(row[2]) : '';
+    if (!rel || rel.startsWith('../') || path.posix.isAbsolute(rel)) continue;
+    const abs = path.join(rootDir, rel);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+    if (createHash('sha256').update(fs.readFileSync(abs)).digest('hex') === row[1]) found.add(rel);
+  }
+  return found;
+}
 
 const DIRECTIVE_RES = [
   /^\s*eslint-disable(?:-next-line|-line)?(?:\s|$)/,
@@ -280,7 +298,8 @@ export function walkCommentFiles(rootDir = '.') {
   for (const ent of fs.readdirSync(rootDir, { withFileTypes: true })) {
     if (ent.isFile() && inCommentScope(ent.name)) files.push(norm(ent.name));
   }
-  return files.sort();
+  const vendored = vendoredFiles(rootDir);
+  return files.filter((file) => !vendored.has(file)).sort();
 }
 
 export function collectCommentEvidence(files, readFile = (f) => fs.readFileSync(f, 'utf8')) {

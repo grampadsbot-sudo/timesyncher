@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -224,6 +225,49 @@ try {
   assert.match(synthRun.stderr, /FAIL\tSERVER-NO-CLIENT-IMPORT\tsrc\/vacation\/bad-client\.mjs:1\tapps\/vacation-client\/src\/bad\.ts/);
   assert.match(synthRun.stderr, /REMEDIATION:/);
 
+  const sha = (text) => createHash('sha256').update(text).digest('hex');
+  const vendorDir = makeTemp('import-boundaries-vendored-');
+  const libText = `${EXP} const helper = 1;\n`;
+  const sharedText = [
+    `${IMP} { helper } from "../../lib/pinned.js";`,
+    `${IMP} { other } from "../../lib/unpinned.js";`,
+    `${IMP} { edited } from "../../lib/tampered.js";`,
+    `${IMP} fs from "node:fs";`,
+    `${EXP} const view = [helper, other, edited, fs];`,
+  ].join('\n');
+  const tamperedSharedText = `${IMP} { helper } from "../../lib/pinned.js";\n${EXP} const t = helper;\n`;
+  writeTree(vendorDir, {
+    'lib/pinned.js': libText,
+    'lib/unpinned.js': libText,
+    'lib/tampered.js': `${libText}${EXP} const localEdit = 2;\n`,
+    'public/shared-admin/view.js': sharedText,
+    'public/shared-admin/tampered.js': `${tamperedSharedText}${EXP} const localEdit = 3;\n`,
+    'public/local.js': `${IMP} { helper } from "../lib/pinned.js";\n${EXP} const l = helper;\n`,
+    'public/shared-admin/SHA256SUMS': [
+      `${sha(libText)}  lib/pinned.js`,
+      `${sha(libText)}  lib/tampered.js`,
+      `${sha(sharedText)}  public/shared-admin/view.js`,
+      `${sha(tamperedSharedText)}  public/shared-admin/tampered.js`,
+      '',
+    ].join('\n'),
+  }, []);
+  const vendorFindings = scanRoots(vendorDir).map((f) => [f.rule, f.file, f.symbol]);
+  assert.deepEqual(vendorFindings, [
+    ['BROWSER-NO-SERVER-IMPORT', 'public/local.js', 'lib/pinned.js'],
+    ['BROWSER-NO-SERVER-IMPORT', 'public/shared-admin/tampered.js', 'lib/pinned.js'],
+    ['BROWSER-NO-SERVER-IMPORT', 'public/shared-admin/view.js', 'lib/tampered.js'],
+    ['BROWSER-NO-SERVER-IMPORT', 'public/shared-admin/view.js', 'lib/unpinned.js'],
+    ['BROWSER-NO-SERVER-IMPORT', 'public/shared-admin/view.js', 'node:fs'],
+  ]);
+  const vendorRun = runGuard(vendorDir);
+  assert.equal(vendorRun.status, 1, vendorRun.stdout);
+  assert.doesNotMatch(vendorRun.stderr, /view\.js:\d+\tlib\/pinned\.js/);
+  assert.match(vendorRun.stderr, /import boundaries check failed \(0 report, 5 fail\)/);
+  assert.deepEqual(
+    scanText('public/shared-admin/view.js', sharedText).map((f) => f.symbol),
+    ['lib/pinned.js', 'lib/unpinned.js', 'lib/tampered.js', 'node:fs'],
+  );
+
   const grownDir = repoWithBase([]);
   fs.writeFileSync(
     path.join(grownDir, BASELINE_REL),
@@ -266,6 +310,10 @@ try {
   assert.equal(repoRun.status, 0, repoRun.stderr);
   assert.equal(repoRun.stderr, '');
   assert.match(repoRun.stdout, /import boundaries check passed \(\d+ report, 0 fail\)/);
+  const steering = 'public/shared-admin/admin-steering.js';
+  const steeringText = fs.readFileSync(path.join(repo, steering), 'utf8');
+  assert.ok(scanText(steering, steeringText).some((f) => f.symbol === 'lib/turn-timing.js'));
+  assert.ok(!scanRoots(repo).some((f) => f.file === steering && f.symbol === 'lib/turn-timing.js'));
 
   process.stdout.write('import boundaries check test passed\n');
 } finally {

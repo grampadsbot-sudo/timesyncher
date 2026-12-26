@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import {
   inCommentScope,
   scanComments,
   stripComments,
+  vendoredFiles,
   walkCommentFiles,
 } from './lib/comment-tools.mjs';
 
@@ -40,6 +42,32 @@ try {
 } finally {
   fs.rmSync(parityDir, { recursive: true, force: true });
 }
+
+const vendorDir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-comments-vendored-'));
+try {
+  const vendorText = '// upstream prose comment\nexport const shared = 1;\n';
+  const vendorSha = createHash('sha256').update(vendorText).digest('hex');
+  fs.mkdirSync(path.join(vendorDir, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(vendorDir, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(vendorDir, 'public/shared-admin'), { recursive: true });
+  fs.writeFileSync(path.join(vendorDir, 'lib/vendored.js'), vendorText, 'utf8');
+  fs.writeFileSync(path.join(vendorDir, 'lib/tampered.js'), `${vendorText}// local edit\n`, 'utf8');
+  fs.writeFileSync(path.join(vendorDir, 'scripts/unlisted.mjs'), vendorText, 'utf8');
+  fs.writeFileSync(
+    path.join(vendorDir, 'public/shared-admin/SHA256SUMS'),
+    `${vendorSha}  lib/vendored.js\n${vendorSha}  lib/tampered.js\n${vendorSha}  ../outside.js\n`,
+    'utf8',
+  );
+  assert.deepEqual([...vendoredFiles(vendorDir)], ['lib/vendored.js']);
+  assert.deepEqual(walkCommentFiles(vendorDir), ['lib/tampered.js', 'scripts/unlisted.mjs']);
+  const tamperedHits = scanComments('lib/tampered.js', fs.readFileSync(path.join(vendorDir, 'lib/tampered.js'), 'utf8'));
+  assert.deepEqual(tamperedHits.map((row) => row.line), [1, 3]);
+} finally {
+  fs.rmSync(vendorDir, { recursive: true, force: true });
+}
+assert.equal(vendoredFiles(repo).has('lib/model-usage.js'), true);
+assert.equal(walkCommentFiles(repo).includes('lib/model-usage.js'), false);
+assert.equal(walkCommentFiles(repo).includes('scripts/lib/comment-tools.mjs'), true);
 
 const stripped = stripComments(
   'const sampleValue = 1;\n// explain hack\n',
