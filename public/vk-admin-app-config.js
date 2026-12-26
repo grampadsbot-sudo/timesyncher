@@ -5,6 +5,10 @@ import {
   defineAdminAppConfig,
 } from './shared-admin/admin-app-config.js';
 import { VK_ADMIN_PRESET } from './shared-admin/admin-app-presets.js';
+import {
+  bindBulkSelect, bulkDeleteConfirmHtml, pruneSelectedIds, rowSelectHtml, sectionHeadHtml,
+} from './shared-admin/admin-bulk-select.js';
+import { openedRemoveButtonHtml, remainingOpenedAfterClear } from './shared-admin/admin-opened-remove.js';
 
 const VK_DELIVERABLE_LABELS = Object.freeze({
   itinerary: 'Vacation site',
@@ -92,5 +96,9 @@ export function vkAdminShell(app = VK_ADMIN_APP) {
     management: app.management,
     views: vkAdminViews(app),
     unboundSharedViews: Object.freeze(vkAdminUnboundSharedViews(app)),
+    controls: Object.freeze({
+      bindBulkSelect, bulkDeleteConfirmHtml, pruneSelectedIds, rowSelectHtml, sectionHeadHtml,
+      openedRemoveButtonHtml, remainingOpenedAfterClear,
+    }),
   });
 }

@@ -132,9 +132,16 @@ async function handleCustomers(req, res, session, db, env, getStore) {
 }
 
 async function handleCustomer(req, res, env, session, tripId, action, db, getStore) {
-  const allowedActions = new Set(['open', 'delete', 'restore']);
+  const allowedActions = new Set(['open', 'clear', 'delete', 'restore']);
   if ((!action && req.method !== 'GET') || (action && (!allowedActions.has(action) || req.method !== 'POST'))) {
     return methodNotAllowed(res);
+  }
+  if (action === 'clear') {
+    const body = jsonRequest(req) ? await readBody(req) : {};
+    const drop = new Set([tripId, ...(Array.isArray(body.ids) ? body.ids.map(String) : [])]);
+    const opened = session.opened.filter((id) => !drop.has(id));
+    writeVkAdminSession(res, req, { ...session, opened }, env);
+    return send(res, 200, { ok: true, role: 'admin', opened });
   }
   const includeFixtures = vkAdminIncludeFixtureRoster(req, env);
   if (action === 'delete' || action === 'restore') {

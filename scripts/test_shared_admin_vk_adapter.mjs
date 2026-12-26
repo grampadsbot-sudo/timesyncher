@@ -59,6 +59,10 @@ assert.equal(VK_ADMIN_TRIGGER_LABELS.feedback, 'Feedback');
 const shell = vkAdminShell();
 assert.equal(shell.brandClass, 'vk-admin');
 assert.deepEqual(shell.views, vkAdminViews());
+for (const name of ['bindBulkSelect', 'bulkDeleteConfirmHtml', 'pruneSelectedIds', 'rowSelectHtml', 'sectionHeadHtml', 'openedRemoveButtonHtml', 'remainingOpenedAfterClear']) {
+  assert.equal(typeof shell.controls[name], 'function', `shell hands VK Admin the shared ${name}`);
+}
+assert.match(shell.controls.openedRemoveButtonHtml({ runId: 't1', business: 'Ana', esc: String }), /data-remove-opened="t1" aria-label="Remove Ana from dropdown"/);
 
 const handler = createVkAdminHandler();
 const res = { statusCode: 0, headers: {}, body: '', setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = String(b ?? ''); } };
