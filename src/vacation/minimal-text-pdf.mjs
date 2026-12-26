@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { stripGroundingRedirectLinks } from './grounding-url.mjs';
 
 const FONT_URL = new URL('./pdf-fonts/DejaVuSans.ttf', import.meta.url);
 
@@ -282,10 +283,10 @@ function concatPdf(chunks) {
 export function renderMinimalTextPdf({ title = 'Report', lines = [] } = {}) {
   const face = loadDejaVuFont();
   const bodyLines = [];
-  bodyLines.push(...wrapLines(title, 80));
+  bodyLines.push(...wrapLines(stripGroundingRedirectLinks(title), 80));
   bodyLines.push('');
   for (const row of lines) {
-    bodyLines.push(...wrapLines(row, 92));
+    bodyLines.push(...wrapLines(stripGroundingRedirectLinks(row), 92));
     bodyLines.push('');
   }
   while (bodyLines.length > 1 && bodyLines[bodyLines.length - 1] === '') bodyLines.pop();

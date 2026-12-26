@@ -1,6 +1,12 @@
 import { applyProductKeepsakeOverrides, keepsakeListBuckets, resolveThingCoords } from './keepsake-product-overrides.mjs';
 import { renderMinimalTextPdf } from './minimal-text-pdf.mjs';
 import { isTripThingName, normalizeTripThingName } from './trip-thing-name-shape.mjs';
+import {
+  containsGroundingRedirect,
+  isGroundingRedirectUrl,
+  publicSourceUrl,
+  stripGroundingRedirectLinks,
+} from './grounding-url.mjs';
 
 const VERIFIED_PLACE_SOURCES = new Set([
   'prior_db',
@@ -49,19 +55,34 @@ function text(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
+function cleanText(value) {
+  return text(stripGroundingRedirectLinks(value));
+}
+
+function cleanWebsiteField(...candidates) {
+  for (const candidate of candidates) {
+    const raw = text(candidate);
+    if (!raw || isGroundingRedirectUrl(raw) || containsGroundingRedirect(raw)) continue;
+    const verified = publicSourceUrl(raw);
+    if (verified) return verified;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+  }
+  return '';
+}
+
 function thingFields(place = {}, override = {}) {
   const source = place.sourceRecord && typeof place.sourceRecord === 'object'
     ? place.sourceRecord
     : (place.source && typeof place.source === 'object' ? place.source : {});
-  const name = text(place.name || place.title || override.title);
-  const area = text(
+  const name = cleanText(place.name || place.title || override.title);
+  const area = cleanText(
     override.neighborhood
     || place.neighborhood
     || source.neighborhood
     || place.area
     || place.address,
   );
-  const itineraryNote = text(
+  const itineraryNote = cleanText(
     override.itineraryNote
     || override.itinerary_note
     || place.itineraryNote
@@ -69,19 +90,19 @@ function thingFields(place = {}, override = {}) {
     || source.itineraryNote
     || source.itinerary_note,
   );
-  const summary = text(override.summary || place.summary || source.summary);
+  const summary = cleanText(override.summary || place.summary || source.summary);
   const note = itineraryNote || summary;
-  const address = text(place.address || source.address || override.address);
-  const phone = text(place.phone || source.phone || override.phone);
-  const website = text(
-    override.website
-    || override.url
-    || place.website
-    || place.url
-    || source.website
-    || source.url,
+  const address = cleanText(place.address || source.address || override.address);
+  const phone = cleanText(place.phone || source.phone || override.phone);
+  const website = cleanWebsiteField(
+    override.website,
+    override.url,
+    place.website,
+    place.url,
+    source.website,
+    source.url,
   );
-  const rating = text(
+  const rating = cleanText(
     place.googleRating
     || place.rating
     || source.googleRating
@@ -127,7 +148,7 @@ export function isSharedListReportSlug(name = '') {
 
 function tripHeading(shared = {}) {
   const trip = shared.trip && typeof shared.trip === 'object' ? shared.trip : {};
-  const title = text(trip.title || trip.name || 'Vacation');
+  const title = cleanText(trip.title || trip.name || 'Vacation');
   const start = text(trip.start_date || trip.startDate);
   const end = text(trip.end_date || trip.endDate);
   const dates = start && end ? `${start} – ${end}` : (start || end || '');
@@ -283,7 +304,7 @@ export function renderSharedTripReportPdf(shared = {}, { report = '', dayNumber 
     titleParts.push(`Day ${day} printout`);
     const items = dailyRows(shared, day);
     for (const item of items) {
-      lines.push(`${item.time} — ${text(item.place.name || item.place.title)}`);
+      lines.push(`${item.time} — ${cleanText(item.place.name || item.place.title)}`);
       lines.push(...formatThingBlock(item.place, item.override).slice(1));
     }
     if (!items.length) lines.push('No timed items for this day.');
@@ -312,11 +333,11 @@ export function placeNamesForReport(shared = {}, { report = '', dayNumber = 0 } 
   const slug = normalizeSharedListReportSlug(report);
   if (slug === 'daily' || Number(dayNumber) > 0) {
     return dailyRows(shared, Number(dayNumber) || 1)
-      .map((item) => text(item.place.name || item.place.title))
+      .map((item) => cleanText(item.place.name || item.place.title))
       .filter(Boolean);
   }
   if (!isSharedListReportSlug(slug)) return [];
   return rowsForSlug(shared, slug)
-    .map((item) => text(item.place.name || item.place.title))
+    .map((item) => cleanText(item.place.name || item.place.title))
     .filter(Boolean);
 }
