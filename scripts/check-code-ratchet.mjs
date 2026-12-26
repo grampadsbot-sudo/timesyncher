@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { vendoredFiles } from './lib/comment-tools.mjs';
 import { allowedFileSize, growthFails, pruneBaseline, scanAtRef } from './baseline-subset.mjs';
 
 export const MODEL_CLIENT = 'scripts/vacation-app-reply-rules.mjs';
@@ -26,6 +27,7 @@ const CODE_EXT = new Set(['.mjs', '.js', '.cjs', '.html']);
 const MODULE_EXT = new Set(['.mjs', '.js', '.cjs']);
 const IMPORTER_EXT = new Set(['.svelte', '.jsx', '.tsx', '.ts']);
 const ROOTS = ['src', 'routes', 'scripts', 'api', 'lib', 'apps/vacation-client/src'];
+const IMPORTER_ROOTS = ['apps/vacation-client/test', 'public/shared-admin'];
 const GUARD = new Set([
   'scripts/check-code-ratchet.mjs',
   'scripts/test_check_code_ratchet.mjs',
@@ -439,7 +441,7 @@ function refTarget(from, spec, files) {
   return null;
 }
 
-function deadCodeFindings(modules, refs = [], extra = []) {
+function deadCodeFindings(modules, refs = [], extra = [], vendored = new Set()) {
   const files = new Set(modules.keys());
   const imports = new Map();
   const exporters = new Map();
@@ -538,7 +540,7 @@ function deadCodeFindings(modules, refs = [], extra = []) {
     if (isEntry(file)) use(file, 'default');
   }
   for (const [file, raw] of modules) {
-    if (skipped(file)) continue;
+    if (skipped(file) || vendored.has(file)) continue;
     if (!isEntry(file) && !importedBy.has(file)) add(findings, seen, 'DEAD-CODE', file, raw, 0, 'file');
     const used = usedExports.get(file) || new Set();
     for (const [name, index] of exporters.get(file)) {
@@ -557,7 +559,7 @@ function walk(cwd) {
     if (stat.isFile()) {
       const ext = path.extname(abs);
       const parts = rel.split('/');
-      const asImporter = IMPORTER_EXT.has(ext) || ((parts.includes('test') || parts.includes('tests')) && CODE_EXT.has(ext));
+      const asImporter = IMPORTER_EXT.has(ext) || ((parts.includes('test') || parts.includes('tests') || rel.startsWith('public/shared-admin/')) && CODE_EXT.has(ext));
       if (CODE_EXT.has(ext) && (inScope(rel) || !rel.includes('/'))) files.push(rel);
       else if (asImporter) importers.push(rel);
       return;
@@ -567,7 +569,7 @@ function walk(cwd) {
       visit(path.join(abs, entry.name), rel ? `${rel}/${entry.name}` : entry.name);
     }
   };
-  for (const root of [...ROOTS, 'apps/vacation-client/test']) visit(path.join(cwd, root), root);
+  for (const root of [...ROOTS, ...IMPORTER_ROOTS]) visit(path.join(cwd, root), root);
   for (const name of fs.readdirSync(cwd)) {
     const abs = path.join(cwd, name);
     if (fs.statSync(abs).isFile() && CODE_EXT.has(path.extname(name))) files.push(name);
@@ -596,7 +598,7 @@ export function scanRoots(cwd = process.cwd()) {
     }
   }
   const extra = importers.map((file) => [file, fs.readFileSync(path.join(cwd, file), 'utf8')]);
-  findings.push(...deadCodeFindings(modules, refs, extra));
+  findings.push(...deadCodeFindings(modules, refs, extra, vendoredFiles(cwd)));
   findings.sort((a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.symbol.localeCompare(b.symbol) || a.line - b.line);
   return findings;
 }

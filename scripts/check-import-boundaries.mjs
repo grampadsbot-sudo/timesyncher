@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { vendoredFiles } from './lib/comment-tools.mjs';
 
 export const BASELINE_REL = 'scripts/import-boundaries-allowlist.json';
 export const BASELINE_NOTE = 'existing; ratchet only shrinks';
@@ -276,7 +277,7 @@ function addFinding(findings, seen, finding) {
   findings.push(finding);
 }
 
-export function scanText(file, text) {
+export function scanText(file, text, { vendored = new Set() } = {}) {
   const rel = norm(file);
   if (GUARD_FILES.has(rel)) return [];
   const value = String(text || '');
@@ -289,7 +290,8 @@ export function scanText(file, text) {
 
   for (const item of specifiers) {
     const target = resolveTarget(rel, item.spec);
-    if (browser) {
+    const pinnedPair = vendored.has(rel) && vendored.has(target.resolved);
+    if (browser && !pinnedPair) {
       if (target.kind === 'node') {
         addFinding(findings, seen, {
           rule: 'BROWSER-NO-SERVER-IMPORT',
@@ -366,8 +368,9 @@ function walkFiles(cwd) {
 
 export function scanRoots(cwd = process.cwd()) {
   const findings = [];
+  const vendored = vendoredFiles(cwd);
   for (const file of walkFiles(cwd)) {
-    findings.push(...scanText(file, fs.readFileSync(path.join(cwd, file), 'utf8')));
+    findings.push(...scanText(file, fs.readFileSync(path.join(cwd, file), 'utf8'), { vendored }));
   }
   findings.sort((a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.symbol.localeCompare(b.symbol) || a.line - b.line);
   return findings;
