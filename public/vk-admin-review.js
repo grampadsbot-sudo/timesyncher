@@ -4,11 +4,7 @@ window.startVkAdminReview = (() => {
   const chevron = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const check = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m20 6-11 11-5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const brandLockup = "<div class=\"vk-wordmark compact brand vk-app-brand\" role=\"img\" aria-label=\"Vacay Keepsake\" data-vk-wordmark=\"1\"><img class=\"vk-wordmark-icon vk-book-logo\" src=\"/brand/vk-icon.svg\" alt=\"\" width=\"31\" height=\"33\" /><span class=\"vk-wordmark-text\"><span class=\"vk-wordmark-name vk-print-wordmark\">vacay <em>keepsake</em></span><span class=\"vk-wordmark-tag\">The art of remembering</span></span></div>";
-  const views = [
-    ['dialog', 'Dialog'], ['conversation', 'Conversation'], ['turns', 'Turns'], ['travel-summary', 'Vacation Summary'], ['feedback', 'Feedback & QA'],
-    ['trip', 'Vacation site'], ['keepsake', 'Keepsake'],
-    ['onboarding', 'Onboarding'], ['captures', 'Chat screenshots'], ['vacations', 'All vacations'],
-  ];
+  let views = [];
   const allCustomersIntro = 'Choose a customer to drill down into their trips, chat and QA.';
   const showTestCustomersKey = 'vkAdminShowTestCustomers';
   const showDeletedKey = 'vkAdminShowDeleted';
@@ -1250,8 +1246,11 @@ window.startVkAdminReview = (() => {
     document.getElementById('tripButton').focus();
   });
 
-  return (mount) => {
+  return (mount, shell) => {
     root = mount;
+    views = Array.isArray(shell?.views) ? shell.views : [];
+    if (shell?.brandClass) root.classList.add(shell.brandClass);
+    if (shell?.appId) root.dataset.adminApp = shell.appId;
     try {
       state.showTestCustomers = sessionStorage.getItem(showTestCustomersKey) === '1';
       state.showDeleted = sessionStorage.getItem(showDeletedKey) === '1';

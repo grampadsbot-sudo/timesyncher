@@ -50,7 +50,7 @@ function adminPageHtml() {
   if (end === -1) throw new Error('owner shell head missing');
   const head = shell.slice(0, end).replace(/<title>[^<]*<\/title>/, '<title>Vacay Keepsake admin</title>');
   const scripts = ADMIN_SCRIPTS.map((src) => `  <script src="${src}"></script>`).join('\n');
-  return `${head}  <meta name="robots" content="noindex" />\n  <link rel="stylesheet" href="/vk-admin-review.css" />\n</head>\n<body>\n  <div id="root"></div>\n${scripts}\n  <script>window.startVkAdminReview(document.getElementById('root'));</script>\n</body>\n</html>\n`;
+  return `${head}  <meta name="robots" content="noindex" />\n  <link rel="stylesheet" href="/vk-admin-review.css" />\n</head>\n<body>\n  <div id="root"></div>\n${scripts}\n  <script type="module">import { vkAdminShell } from '/vk-admin-app-config.js'; window.startVkAdminReview(document.getElementById('root'), vkAdminShell());</script>\n</body>\n</html>\n`;
 }
 
 function serveAdminPage(res) {
