@@ -1,29 +1,34 @@
-export const REPLY_BACKENDS = ['openrouter', 'vk_bot_mcp', 'trip_state'];
+import { abReplyBackends, replyBackends } from '../../src/vacation/lane-order-config.mjs';
 
-function fillBlock(group) {
-  let openCount = group.filter((story) => story.reply_backend === 'openrouter').length;
-  let mcpCount = group.filter((story) => story.reply_backend === 'vk_bot_mcp').length;
+export const REPLY_BACKENDS = replyBackends();
+
+function fillBlock(group, backends, abBackends) {
+  const [firstArm, secondArm] = abBackends;
+  let firstCount = group.filter((story) => story.reply_backend === firstArm).length;
+  let secondCount = group.filter((story) => story.reply_backend === secondArm).length;
   for (const story of group) {
-    if (REPLY_BACKENDS.includes(story.reply_backend)) continue;
-    if (openCount < 5) {
-      story.reply_backend = 'openrouter';
-      openCount += 1;
-    } else if (mcpCount < 5) {
-      story.reply_backend = 'vk_bot_mcp';
-      mcpCount += 1;
-    } else if (openCount <= mcpCount) {
-      story.reply_backend = 'openrouter';
-      openCount += 1;
+    if (backends.includes(story.reply_backend)) continue;
+    if (firstCount < 5) {
+      story.reply_backend = firstArm;
+      firstCount += 1;
+    } else if (secondCount < 5) {
+      story.reply_backend = secondArm;
+      secondCount += 1;
+    } else if (firstCount <= secondCount) {
+      story.reply_backend = firstArm;
+      firstCount += 1;
     } else {
-      story.reply_backend = 'vk_bot_mcp';
-      mcpCount += 1;
+      story.reply_backend = secondArm;
+      secondCount += 1;
     }
   }
 }
 
-export function assignReplyBackends(stories) {
+export function assignReplyBackends(stories, options = {}) {
+  const backends = replyBackends(options);
+  const abBackends = abReplyBackends(options);
   const next = stories.map((story) => ({ ...story }));
-  for (let offset = 0; offset < next.length; offset += 10) fillBlock(next.slice(offset, offset + 10));
+  for (let offset = 0; offset < next.length; offset += 10) fillBlock(next.slice(offset, offset + 10), backends, abBackends);
   return next;
 }
 

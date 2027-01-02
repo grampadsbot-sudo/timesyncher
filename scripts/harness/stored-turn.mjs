@@ -1,4 +1,5 @@
 import { readStoredCost } from './cost.mjs';
+import { abReplyBackends, defaultReplyBackend } from '../../src/vacation/lane-order-config.mjs';
 
 function storedModelId(turn) {
   const model = String(turn?.modelId || turn?.model?.responseModel || turn?.jev?.responseModel || '').trim();
@@ -7,9 +8,9 @@ function storedModelId(turn) {
   return '';
 }
 
-function storedBackend(turn) {
+function storedBackend(turn, abBackends) {
   const value = String(turn?.replyBackend || turn?.backend || turn?.model?.backend || '').trim();
-  if (value === 'openrouter' || value === 'vk_bot_mcp') return value;
+  if (abBackends.includes(value)) return value;
   return '';
 }
 
@@ -23,18 +24,20 @@ function generatedApp(turn) {
   return turn?.role === 'app' && turn?.fixedOpener !== true && turn?.jev?.jevRan === true;
 }
 
-export function confirmStoredTurns(transcript, pdfText, replyBackend) {
+export function confirmStoredTurns(transcript, pdfText, replyBackend, options = {}) {
   const snapshot = JSON.stringify(transcript);
   const turns = Array.isArray(transcript?.turns) ? transcript.turns : [];
   const pdf = String(pdfText || '');
+  const abBackends = abReplyBackends(options);
+  const fallbackCostBackend = defaultReplyBackend(options);
   const rows = [];
   const gaps = [];
   for (const turn of turns) {
     const generated = generatedApp(turn);
     const model = storedModelId(turn);
-    const backend = storedBackend(turn);
+    const backend = storedBackend(turn, abBackends);
     const score = storedJevScore(turn);
-    const costBackend = replyBackend === 'trip_state' ? 'openrouter' : replyBackend;
+    const costBackend = abBackends.includes(replyBackend) ? replyBackend : fallbackCostBackend;
     const cost = generated ? readStoredCost(turn, costBackend) : { state: 'not-run', amount: null, unit: '', gap: '' };
     const gap = [];
     if (generated && !model) gap.push('stored-model-missing');

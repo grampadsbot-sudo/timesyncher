@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { replyBackends } from '../../src/vacation/lane-order-config.mjs';
 
-export function loadStorySchema() {
-  return JSON.parse(readFileSync(new URL('../fixtures/harness/story.schema.json', import.meta.url), 'utf8'));
+export function loadStorySchema(options = {}) {
+  const schema = JSON.parse(readFileSync(new URL('../fixtures/harness/story.schema.json', import.meta.url), 'utf8'));
+  if (schema?.properties?.reply_backend) {
+    schema.properties.reply_backend = { ...schema.properties.reply_backend, enum: [...replyBackends(options)] };
+  }
+  return schema;
 }
 
 function typeOf(value) {

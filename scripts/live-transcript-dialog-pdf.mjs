@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sql } from '../src/vacation/db.mjs';
+import { abReplyBackends } from '../src/vacation/lane-order-config.mjs';
 import {
   LIVE_MCP_CHAT_PRODUCER,
   LIVE_OPENER_PRODUCER,
@@ -495,10 +496,12 @@ function packPages(doc, shape) {
   return [cover, meta, transcript, notes].map((lines) => lines.flatMap((line) => wrapLines(line, 92)));
 }
 
-export function formatLiveTimingLine({ gen, model, tier, jevMs, maxTokens, backend = '' }) {
-  const line = `timing: jev=${jevMs}ms gen=${gen}ms model=${model} tier=${tier} max_tokens=${maxTokens}${(backend === 'openrouter' || backend === 'vk_bot_mcp') ? ` backend=${backend}` : ''}`;
+export function formatLiveTimingLine({ gen, model, tier, jevMs, maxTokens, backend = '' }, options = {}) {
+  const allowed = abReplyBackends(options);
+  const line = `timing: jev=${jevMs}ms gen=${gen}ms model=${model} tier=${tier} max_tokens=${maxTokens}${allowed.includes(backend) ? ` backend=${backend}` : ''}`;
   if (/zev/i.test(line)) throw new Error('refused: timing line contained zev');
-  if (!/^timing: jev=\d+ms gen=\d+ms model=\S+ tier=[1-4] max_tokens=\d+( backend=(openrouter|vk_bot_mcp))?$/.test(line)) {
+  const pattern = new RegExp(`^timing: jev=\\d+ms gen=\\d+ms model=\\S+ tier=[1-4] max_tokens=\\d+( backend=(${allowed.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))?$`);
+  if (!pattern.test(line)) {
     throw new Error('refused: timing line is not jev first then model');
   }
   return line;

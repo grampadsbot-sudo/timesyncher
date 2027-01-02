@@ -1,4 +1,5 @@
 import { vkBotUsageCost } from './turn-cost.mjs';
+import { abReplyBackends, defaultReplyBackend } from './lane-order-config.mjs';
 
 const VK_BOT_MCP_TIMEOUT_MS = 25000;
 const VK_BOT_MCP_MODEL = 'vk-intake';
@@ -12,16 +13,18 @@ function vkBotMcpFlagEnabled(env = process.env) {
   return flag === '1' || flag === 'true';
 }
 
-function namedBackend(value) {
+function namedBackend(value, options = {}) {
   const name = text(value, 40).toLowerCase();
-  if (name === 'vk_bot_mcp') return 'vk_bot_mcp';
-  if (name === 'openrouter' || name === 'openrouter-chat') return 'openrouter';
+  if (!name) return '';
+  if (abReplyBackends(options).includes(name)) return name;
+  const def = defaultReplyBackend(options);
+  if (name === `${def}-chat`) return def;
   return '';
 }
 
-export function sessionReplyBackend(session) {
+export function sessionReplyBackend(session, options = {}) {
   const meta = session?.metadata && typeof session.metadata === 'object' ? session.metadata : {};
-  return namedBackend(session?.replyBackend) || namedBackend(meta.replyBackend);
+  return namedBackend(session?.replyBackend, options) || namedBackend(meta.replyBackend, options);
 }
 
 function tripReplyBackend(trip) {

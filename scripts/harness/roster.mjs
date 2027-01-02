@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { validateStory } from './schema.mjs';
+import { abReplyBackends, defaultReplyBackend } from '../../src/vacation/lane-order-config.mjs';
 
 export const DEFAULT_ROSTER = path.join(os.homedir(), 'tsv-dispatch', 'jobs', 'customer-rosters-r2-job', 'vk-roster.json');
 export const RAMP_SIZES = [1, 5, 20, 100];
@@ -315,13 +316,14 @@ export function rampOrder(customers) {
   return [...customers].sort((a, b) => Number(a.id) - Number(b.id));
 }
 
-export function abArms(customers) {
+export function abArms(customers, options = {}) {
   const set = rampOrder(customers).slice(0, AB_SET_SIZE);
   const firstSeen = new Map();
   set.forEach((entry, index) => { if (!firstSeen.has(entry.party_type)) firstSeen.set(entry.party_type, index); });
   const grouped = [...set].sort((a, b) => firstSeen.get(a.party_type) - firstSeen.get(b.party_type) || Number(a.id) - Number(b.id));
+  const ab = abReplyBackends(options);
   const arms = new Map();
-  grouped.forEach((entry, index) => arms.set(entry.id, index % 2 === 0 ? 'openrouter' : 'vk_bot_mcp'));
+  grouped.forEach((entry, index) => arms.set(entry.id, ab[index % ab.length]));
   return arms;
 }
 
@@ -336,21 +338,22 @@ export function loadStoriesDir(dir) {
   return stories;
 }
 
-export function storyForEntry(entry, arms, dialogStories = null) {
+export function storyForEntry(entry, arms, dialogStories = null, options = {}) {
   const templated = rosterToStory(entry);
   const written = dialogStories?.get(templated.story_id);
   const base = written
     ? sanitizeStoryForCustomer({ ...written, coupon: templated.coupon, roster: { ...templated.roster, source: 'stories-dir' }, media_plan: written.media_plan || templated.media_plan })
     : templated;
-  return { ...base, reply_backend: arms.get(entry.id) || 'openrouter' };
+  return { ...base, reply_backend: arms.get(entry.id) || defaultReplyBackend(options) };
 }
 
-export function waveStories(customers, size, { dialogStories = null } = {}) {
+export function waveStories(customers, size, { dialogStories = null, laneOrderPath, laneOrderConfig, env } = {}) {
   const order = rampOrder(customers);
   const count = Number(size);
   if (!Number.isInteger(count) || count < 1 || count > order.length) throw new Error(`refused: wave size ${size} is outside 1..${order.length}`);
-  const arms = abArms(customers);
-  const stories = order.slice(0, count).map((entry) => storyForEntry(entry, arms, dialogStories));
+  const configOpts = { laneOrderPath, laneOrderConfig, env };
+  const arms = abArms(customers, configOpts);
+  const stories = order.slice(0, count).map((entry) => storyForEntry(entry, arms, dialogStories, configOpts));
   for (const story of stories) {
     const errors = validateStory(story);
     if (errors.length) throw new Error(`refused: ${story.story_id} failed the story schema\n${errors.join('\n')}`);

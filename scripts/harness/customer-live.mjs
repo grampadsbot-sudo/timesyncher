@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { hostIsBanned, loadBannedHosts } from './fetch-guard.mjs';
 import { travelSummaryValues } from '../../src/vacation/vk-travel-summary.mjs';
+import { customerLaneOrder, customerPrimaryLane, outOfRotationLanes, resolveFamilyAlias } from '../../src/vacation/lane-order-config.mjs';
 
-const CUSTOMER_LANE_ORDER = ['gemini', 'claude', 'codex'];
 const TRANSCRIPT_MAX_TURNS = 12;
 const TRANSCRIPT_MAX_CHARS = 1200;
 
@@ -87,10 +87,20 @@ function disclosureContext(transcript) {
   };
 }
 
-export function customerLane(order = CUSTOMER_LANE_ORDER) {
-  const list = Array.isArray(order) && order.length ? order.map((name) => String(name || '').trim()).filter(Boolean) : CUSTOMER_LANE_ORDER;
-  if (list[0] !== 'gemini') throw new Error('refused: customer lane must start with gemini');
-  if (list.some((name) => name.toLowerCase().includes('openrouter'))) throw new Error('refused: customer lane banned');
+export function customerLane(order, options = {}) {
+  const defaultOrder = customerLaneOrder(options);
+  const primary = customerPrimaryLane(options);
+  const outOfRotation = new Set(outOfRotationLanes(options));
+  const allowedNames = new Set(defaultOrder.map((item) => item.toLowerCase()));
+  const allowedFamilies = new Set(defaultOrder.map((item) => resolveFamilyAlias(item, options)).filter(Boolean));
+  const list = Array.isArray(order) && order.length ? order.map((name) => String(name || '').trim()).filter(Boolean) : defaultOrder;
+  if (list[0]?.toLowerCase() !== primary) throw new Error(`refused: customer lane must start with ${primary}`);
+  for (const name of list) {
+    const lower = name.toLowerCase();
+    if (lower.includes('openrouter') || outOfRotation.has(lower)) throw new Error('refused: customer lane banned');
+    const family = resolveFamilyAlias(lower, options);
+    if (!allowedNames.has(lower) && (!family || !allowedFamilies.has(family))) throw new Error('refused: customer lane banned');
+  }
   return list[0];
 }
 
@@ -141,8 +151,9 @@ export async function saveCustomerManagerSnapshot({
 export async function speakCustomer({
   persona, appReply = '', index = 0, transcript = [], travelSummary = null, ask, order,
   goal: goalOverride, mode = null, tripId = '', putArtifact = null, onCustomerManagerError = null, env = process.env,
+  laneOrderPath, laneOrderConfig,
 } = {}) {
-  const lane = customerLane(order);
+  const lane = customerLane(order, { env, laneOrderPath, laneOrderConfig });
   const normalizedMode = typeof mode === 'string' && mode.trim() ? mode.trim() : null;
   if (normalizedMode !== 'ssr_survey' && isOddCustomerIndex(index, oddEvery(env))) {
     return { ...oddCustomerTurn(index), lane: 'host', model: lane, cost: null };
@@ -200,7 +211,7 @@ function laneRouterScript(env = process.env) {
   return path.join(root, 'lane_router.py');
 }
 
-function parseLanePick(text) {
+function parseLanePick(text, options = {}) {
   const raw = String(text || '');
   const missing = raw.match(/\b([A-Z][A-Z0-9_]{2,}) is not set\b/) || raw.match(/\bmissing ([A-Z][A-Z0-9_]{2,})\b/);
   if (missing) throw new Error(`harness preflight missing ${missing[1]}`);
@@ -209,19 +220,20 @@ function parseLanePick(text) {
   const lane = raw.match(/\blane[=: ]+([A-Za-z0-9._:-]+)/i);
   const name = model?.[1] || '';
   if (!name) throw new Error('lane_router returned no model');
-  return { lane: lane?.[1] || 'gemini', model: name };
+  return { lane: lane?.[1] || customerPrimaryLane(options), model: name };
 }
 
-export function pickCustomerLane(env = process.env, spawnImpl = spawnSync) {
+export function pickCustomerLane(env = process.env, spawnImpl = spawnSync, options = {}) {
   const script = laneRouterScript(env);
   if (!existsSync(script)) throw new Error('lane_router.py is not on this machine');
   const result = spawnImpl('python3', [script, 'pick', '--project', 'vk', '--job-kind', 'coder'], { encoding: 'utf8' });
   const text = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const configOpts = { env, ...options };
   if (result.status !== 0) {
-    try { parseLanePick(text); } catch (error) { throw error; }
+    try { parseLanePick(text, configOpts); } catch (error) { throw error; }
     throw new Error('lane_router pick failed');
   }
-  return parseLanePick(text);
+  return parseLanePick(text, configOpts);
 }
 
 export function customerAskFromEnv(env = process.env, hosts = loadBannedHosts(), fetchImpl = globalThis.fetch) {
