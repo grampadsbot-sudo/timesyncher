@@ -5,6 +5,31 @@ const HEAD_FALLBACK_STATUSES = new Set([403, 405, 501]);
 const DEFAULT_TIMEOUT_MS = 4_000;
 const DEFAULT_MAX_HOPS = 5;
 
+function canonicalRedirectKey(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!/^https?:\/\//i.test(raw)) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const pathname = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : parsed.pathname;
+    return `${parsed.origin}${pathname}${parsed.search}`;
+  } catch {
+    return '';
+  }
+}
+
+export function lookupResolvedGroundingUrl(value, resolvedUrls) {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (!trimmed) return '';
+  if (!isGroundingRedirectUrl(trimmed)) return publicSourceUrl(trimmed);
+  if (resolvedUrls instanceof Map) {
+    const canonicalKey = canonicalRedirectKey(trimmed);
+    const hit = resolvedUrls.get(trimmed) || (canonicalKey ? resolvedUrls.get(canonicalKey) : '') || '';
+    return publicSourceUrl(hit);
+  }
+  return '';
+}
+
 function isPrivateOrLocalHost(hostname) {
   const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) return true;

@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
-import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
+import { stripGroundingRedirectLinks } from './grounding-url.mjs';
+import { lookupResolvedGroundingUrl, resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -176,16 +176,7 @@ function cleanText(value) {
 }
 
 function buildUrlLookup(resolvedUrls) {
-  return (value) => {
-    const trimmed = typeof value === 'string' ? value.trim() : '';
-    if (!trimmed) return null;
-    if (!isGroundingRedirectUrl(trimmed)) return publicSourceUrl(trimmed) || null;
-    if (resolvedUrls instanceof Map) {
-      const hit = resolvedUrls.get(trimmed) ?? resolvedUrls.get(canonicalSourceKey(trimmed)) ?? null;
-      return publicSourceUrl(hit) || null;
-    }
-    return null;
-  };
+  return (value) => lookupResolvedGroundingUrl(value, resolvedUrls) || null;
 }
 
 function normalizeSources(rawSources, iso, lookupUrl) {

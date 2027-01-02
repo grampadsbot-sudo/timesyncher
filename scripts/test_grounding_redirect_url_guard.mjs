@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import * as srcGroundingUrl from '../src/vacation/grounding-url.mjs';
+import * as sharedGroundingUrl from '../lib/shared/grounding-url.js';
+import * as vendoredGroundingUrl from '../lib/grounding-url.js';
 import {
   isGroundingRedirectUrl,
   containsGroundingRedirect,
@@ -6,7 +9,8 @@ import {
   stripGroundingRedirectLinks,
   sanitizeAdminSources,
 } from '../lib/shared/grounding-url.js';
-import { resolveGroundingRedirectUrl, resolveDossierGroundingRedirects } from '../src/vacation/grounding-redirect.mjs';
+import { lookupResolvedGroundingUrl, resolveGroundingRedirectUrl, resolveDossierGroundingRedirects } from '../src/vacation/grounding-redirect.mjs';
+import { assertGroundingModuleParity, assertSharedSearchRedirectLookup } from './lib/grounding-parity-assertions.mjs';
 import { normalizeVkNeonPayload, runVkNeonSearch } from '../src/vacation/vk-neon-search.mjs';
 import {
   gatherVkSearchEvidence,
@@ -25,8 +29,10 @@ const REDIRECT_A = 'https://vertexaisearch.cloud.google.com/grounding-api-redire
 const REDIRECT_B = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_beta_456';
 const REDIRECT_HOP = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_hop_789';
 const REDIRECT_DEAD = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_dead_000';
+const REDIRECT_PAREN = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc(1)def';
 const PUBLIC_A = 'https://harborbistro.example.com/menu';
 const PUBLIC_B = 'https://coastalguide.example.org/reviews/harbor-bistro';
+const PUBLIC_PAREN = 'https://en.wikipedia.org/wiki/Monterey_(California)';
 const FETCHED_AT = '2026-06-15T12:00:00Z';
 
 function makeResponse(status, location = null, onCancel = null) {
@@ -454,5 +460,17 @@ assert.equal(allowedQrPayload(REDIRECT_A), false);
   assert.equal(rejected.ok, false);
   assert.equal(rejected.reason, 'no_evidence_url');
 }
+
+const parityUrls = {
+  redirectA: REDIRECT_A, redirectB: REDIRECT_B, redirectDead: REDIRECT_DEAD, redirectParen: REDIRECT_PAREN,
+  redirectUpper: 'HTTPS://VERTEXAISEARCH.CLOUD.GOOGLE.COM/grounding-api-redirect/XYZ',
+  redirectSchemeless: 'vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_bare_123',
+  redirectOtherPath: 'https://vertexaisearch.cloud.google.com/other-path',
+  redirectHostOnly: 'vertexaisearch.cloud.google.com', redirectPathOnly: '/grounding-api-redirect/',
+  redirectAUpperTrailingSlash: 'HTTPS://VERTEXAISEARCH.CLOUD.GOOGLE.COM/grounding-api-redirect/AUZIYQ_alpha_123/',
+  publicA: PUBLIC_A, publicB: PUBLIC_B, publicParen: PUBLIC_PAREN, fetchedAt: FETCHED_AT,
+};
+assertGroundingModuleParity({ srcMod: srcGroundingUrl, sharedMod: sharedGroundingUrl, vendoredMod: vendoredGroundingUrl, urls: parityUrls });
+assertSharedSearchRedirectLookup({ lookupResolvedGroundingUrl, vkSearchResultToDossier, vkSearchClaimSupportOk, normalizeVkNeonPayload, containsGroundingRedirect, urls: parityUrls });
 
 console.log('grounding_redirect_url_guard: PASS');

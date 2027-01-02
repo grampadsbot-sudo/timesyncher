@@ -15,6 +15,7 @@ import {
   scanText,
 } from './check-code-ratchet.mjs';
 import { growthFails } from './baseline-subset.mjs';
+import './test_code_ratchet_grounding_redirect.mjs';
 
 const script = fileURLToPath(new URL('./check-code-ratchet.mjs', import.meta.url));
 const repo = fileURLToPath(new URL('..', import.meta.url));
