@@ -6,8 +6,8 @@ import { parseReviewStars, resolveDossierReviewRatings } from './dossier-review-
 import { claimTextSupportedByPage, claimTextWasRejected, claimTextVerdictEligible } from './dossier-claim-support.mjs';
 import { stripIntakePresentationFragments } from './dossier-intake-presentation-strip.mjs';
 import { runVkNeonSearch, vkSearchBackend } from './vk-neon-search.mjs';
-import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
-import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
+import { stripGroundingRedirectLinks } from './grounding-url.mjs';
+import { lookupResolvedGroundingUrl, resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
 
 export { vkSearchBackend };
 
@@ -36,17 +36,8 @@ export function vkSearchWakeHeaders(env = process.env, extra = {}) {
   return headers;
 }
 const list = (value) => Array.isArray(value) ? value : [];
-function publicUrl(value) {
-  return Boolean(publicSourceUrl(value));
-}
 function lookupResolvedUrl(value, resolvedUrls) {
-  const raw = text(value);
-  if (!raw) return '';
-  if (!isGroundingRedirectUrl(raw)) return publicSourceUrl(raw);
-  if (resolvedUrls instanceof Map) {
-    return publicSourceUrl(resolvedUrls.get(raw) || '');
-  }
-  return '';
+  return lookupResolvedGroundingUrl(value, resolvedUrls) || '';
 }
 function partitionSources(result, resolvedUrls) {
   const publicSources = [];

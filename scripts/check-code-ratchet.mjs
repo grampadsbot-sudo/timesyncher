@@ -7,6 +7,7 @@ import { allowedFileSize, growthFails, pruneBaseline, scanAtRef } from './baseli
 
 export const MODEL_CLIENT = 'scripts/vacation-app-reply-rules.mjs';
 export const SEARCH_MODULES = ['src/vacation/poi-search.mjs', 'src/vacation/place-search-geocode.mjs'];
+export const GROUNDING_REDIRECT_MODULES = ['src/vacation/grounding-url.mjs', 'lib/grounding-url.js'];
 export const SPLIT_BY_FEATURE = 'src/vacation/live-app-turn.mjs';
 export const BASELINE_REL = 'scripts/code-ratchet-baseline.json';
 export const BASELINE_NOTE = 'existing; ratchet only shrinks';
@@ -15,6 +16,7 @@ export const FILE_SIZE_LIMIT = 500;
 export const RULE_IDS = [
   'MODEL-CLIENT-ONLY',
   'SEARCH-MODULE-ONLY',
+  'GROUNDING-REDIRECT-ONLY',
   'NO-EMPTY-CATCH',
   'NO-FLOATING-PROMISE',
   'NO-WORKAROUND-COMMENTS',
@@ -57,6 +59,8 @@ const SEARCH_HOSTS = [
   ['maps.googleapis.com', 'google-places'],
 ];
 
+const GROUNDING_REDIRECT_ALLOWED = new Set([...GROUNDING_REDIRECT_MODULES, 'scripts/test_grounding_redirect_url_guard.mjs']);
+const GROUNDING_REDIRECT_PATTERNS = [[/vertexaisearch\\?\.cloud\\?\.google\\?\.com/i, 'vertexaisearch.cloud.google.com'], [/grounding-api-redirect/i, 'grounding-api-redirect']];
 const TEST_TRIP_LITERALS = [
   ['\\bKimberly\\b', 'Kimberly'],
   ['\\bTyler\\b', 'Tyler'],
@@ -154,6 +158,11 @@ function hostFindings(file, text, findings, seen, hosts, rule, allowed) {
     const index = text.indexOf(host);
     if (index >= 0) add(findings, seen, rule, file, text, index, symbol);
   }
+}
+
+function patternFindings(file, text, findings, seen, patterns, rule, allowed) {
+  if (allowed.has(norm(file))) return;
+  for (const [pattern, symbol] of patterns) { const index = text.search(pattern); if (index >= 0) add(findings, seen, rule, file, text, index, symbol); }
 }
 
 function spanBrace(text, open) {
@@ -369,6 +378,7 @@ export function scanText(file, text) {
   if (!GUARD.has(norm(file))) {
     hostFindings(file, value, findings, seen, LLM_HOSTS, 'MODEL-CLIENT-ONLY', new Set([MODEL_CLIENT]));
     hostFindings(file, value, findings, seen, SEARCH_HOSTS, 'SEARCH-MODULE-ONLY', new Set(SEARCH_MODULES));
+    patternFindings(file, value, findings, seen, GROUNDING_REDIRECT_PATTERNS, 'GROUNDING-REDIRECT-ONLY', GROUNDING_REDIRECT_ALLOWED);
     emptyCatchFindings(file, value, findings, seen);
     floatingFindings(file, value, findings, seen);
     workaroundFindings(file, value, findings, seen);
@@ -598,6 +608,7 @@ export function scanRoots(cwd = process.cwd()) {
     }
   }
   const extra = importers.map((file) => [file, fs.readFileSync(path.join(cwd, file), 'utf8')]);
+  for (const [file, text] of extra) if (!fixtureFile(file) && !GUARD.has(norm(file))) patternFindings(file, text, findings, new Set(), GROUNDING_REDIRECT_PATTERNS, 'GROUNDING-REDIRECT-ONLY', GROUNDING_REDIRECT_ALLOWED);
   findings.push(...deadCodeFindings(modules, refs, extra, vendoredFiles(cwd)));
   findings.sort((a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.symbol.localeCompare(b.symbol) || a.line - b.line);
   return findings;
