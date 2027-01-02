@@ -1,0 +1,494 @@
+{
+  "schema": "tsv-lane-order-export/v1",
+  "app": "timesyncher",
+  "generated_by": "tsv-dispatch/bin/export-lane-order.py",
+  "source_schema": "tsv-lane-order/v1",
+  "roles": {
+    "coder": {
+      "job_kinds": [
+        "coder",
+        "conflict",
+        "repair",
+        "open_work"
+      ],
+      "rankings": {
+        "coding": [
+          "gemini"
+        ],
+        "easy": [
+          "gemini"
+        ],
+        "hard": [
+          "neon"
+        ]
+      },
+      "algorithm": "least_busy",
+      "tiers": {
+        "premier": "coding",
+        "backup": [
+          "grokbuild-kim"
+        ]
+      },
+      "projects": {
+        "ai-scan": {
+          "admit": [
+            "gemini-ubuntu"
+          ],
+          "algorithm": "ordered",
+          "pr_assignments": {}
+        },
+        "tsv-dispatch": {
+          "admit": [
+            "gemini-ubuntu"
+          ],
+          "algorithm": "ordered"
+        },
+        "vk": {
+          "admit": [
+            "gemini-ubuntu"
+          ],
+          "algorithm": "least_busy"
+        }
+      }
+    },
+    "non_customer": {
+      "job_kinds": [
+        "producer",
+        "writer",
+        "chat",
+        "review",
+        "mdr"
+      ],
+      "rankings": {
+        "coding": [
+          "gemini"
+        ],
+        "easy": [
+          "gemini"
+        ],
+        "hard": [
+          "neon"
+        ]
+      }
+    },
+    "ai_scan_customer_run": {
+      "job_kinds": [
+        "producer",
+        "writer",
+        "chat"
+      ],
+      "customer_run": true,
+      "same_model_for_run": true,
+      "disallowed_families": [
+        "gpt"
+      ],
+      "rankings": {
+        "coding": [
+          "gemini"
+        ],
+        "easy": [
+          "gemini"
+        ],
+        "hard": [
+          "neon"
+        ]
+      }
+    },
+    "website_builder": {
+      "job_kinds": [
+        "website-builder"
+      ],
+      "customer_run": true,
+      "rankings": {
+        "coding": [
+          "gemini"
+        ],
+        "easy": [
+          "gemini"
+        ],
+        "hard": [
+          "gemini"
+        ]
+      },
+      "eligible_suite_slots": [
+        "codex-ubuntu",
+        "codex-personal-ubuntu",
+        "claude-ubuntu",
+        "agy-claude"
+      ],
+      "eligible_customer_slots": [
+        "gemini-ubuntu",
+        "codex-ubuntu",
+        "codex-personal-ubuntu",
+        "claude-ubuntu",
+        "agy-claude"
+      ]
+    },
+    "stall_first_responder": {
+      "job_kinds": [
+        "stall-first-responder"
+      ],
+      "eligible_slots": [
+        "gemini-ubuntu",
+        "codex-ubuntu",
+        "codex-personal-ubuntu",
+        "cursor-ubuntu"
+      ],
+      "disallowed_families": [
+        "claude",
+        "grok"
+      ],
+      "rankings": {
+        "coding": [
+          "gemini",
+          "gpt",
+          "gpt-personal",
+          "cursor"
+        ],
+        "easy": [
+          "gemini",
+          "gpt",
+          "gpt-personal",
+          "cursor"
+        ],
+        "hard": [
+          "neon",
+          "gpt",
+          "gpt-personal",
+          "cursor"
+        ]
+      }
+    }
+  },
+  "restrictions": {
+    "out_of_rotation": {
+      "models": [
+        "grokbuild-kim"
+      ],
+      "slots": [
+        "grokbuild-kim"
+      ],
+      "reason_code": "shares_grok_bot_usage",
+      "note": "Craig 2026-12-31 1:32 PM HST: stop giving Kim's lane new jobs (running jobs may finish)."
+    },
+    "coding_only": {
+      "grokbuild-kim": {
+        "allowed_projects": [
+          "business-signal-ai",
+          "tsv-dispatch",
+          "gbrain-timesyncher"
+        ],
+        "allowed_roles": [
+          "coder",
+          "ai-scan-suite:conductor",
+          "ai-scan-suite:research",
+          "ai-scan-suite:writer",
+          "ai-scan-suite:overall-analysis",
+          "review"
+        ]
+      }
+    },
+    "pr_suites": {
+      "ai-scan-suite": {
+        "exclude_lanes": [
+          "agy-claude",
+          "claude-ubuntu",
+          "claude_haiku",
+          "codex-personal-ubuntu",
+          "codex-ubuntu",
+          "cursor-ubuntu",
+          "grokbuild-kim"
+        ],
+        "no_new_paid_services": true,
+        "order": [
+          "gemini-ubuntu"
+        ],
+        "note": "Craig 2027-01-01 1:25-1:29 PM HST: Gemini weekly reset; switch everything to Gemini only until the next reset, max parallel within the 5-hour window, keep ~20% of the 5h window for AI Website #401. Revert Sat Jan 2 12:30 PM HST from *.bak-20270101-pre-gemini-only.",
+        "dialogue": [
+          "claude_haiku",
+          "openrouter_haiku"
+        ]
+      }
+    },
+    "cross_lane_review": {
+      "projects": [
+        "business-signal-ai",
+        "tsv-dispatch"
+      ],
+      "additional_reviewers": [],
+      "note": "Craig 2027-01-01 1:25-1:29 PM HST: Gemini weekly reset; switch everything to Gemini only until the next reset, max parallel within the 5-hour window, keep ~20% of the 5h window for AI Website #401. Revert Sat Jan 2 12:30 PM HST from *.bak-20270101-pre-gemini-only.",
+      "reviewers": {
+        "gemini-ubuntu": [
+          "claude-ubuntu",
+          "agy-claude",
+          "codex-ubuntu",
+          "codex-personal-ubuntu"
+        ],
+        "claude-ubuntu": [
+          "gemini-ubuntu",
+          "codex-ubuntu",
+          "codex-personal-ubuntu"
+        ],
+        "agy-claude": [
+          "gemini-ubuntu",
+          "codex-ubuntu",
+          "codex-personal-ubuntu"
+        ],
+        "codex-ubuntu": [
+          "claude-ubuntu",
+          "agy-claude",
+          "gemini-ubuntu"
+        ],
+        "codex-personal-ubuntu": [
+          "claude-ubuntu",
+          "agy-claude",
+          "gemini-ubuntu"
+        ],
+        "*": [
+          "claude-ubuntu",
+          "agy-claude",
+          "gemini-ubuntu",
+          "codex-ubuntu",
+          "codex-personal-ubuntu"
+        ]
+      }
+    }
+  },
+  "cutoffs": {
+    "gemini": {
+      "enabled": true,
+      "meter": "gemini",
+      "stop_pct_week": 95,
+      "stop_pct_5h": 80,
+      "applies_to_roles": [
+        "coder",
+        "non_customer",
+        "ai-scan-suite"
+      ],
+      "applies_to_job_kinds": [
+        "chat",
+        "coder",
+        "coding",
+        "conductor",
+        "conflict",
+        "design",
+        "mdr",
+        "open_work",
+        "overall-analysis",
+        "producer",
+        "repair",
+        "research",
+        "review",
+        "ship-review",
+        "website-builder",
+        "writer"
+      ],
+      "applies_to_suite_jobs": true,
+      "customer_run_exempt": true,
+      "note": "Craig 2027-01-01 1:25-1:29 PM HST: Gemini weekly reset; switch everything to Gemini only until the next reset, max parallel within the 5-hour window, keep ~20% of the 5h window for AI Website #401. Revert Sat Jan 2 12:30 PM HST from *.bak-20270101-pre-gemini-only."
+    },
+    "grokbuild-kim": {
+      "enabled": true,
+      "meter": "grokbuild-kim",
+      "stop_pct_week": 15,
+      "applies_to_roles": [
+        "coder",
+        "non_customer",
+        "ai-scan-suite"
+      ],
+      "applies_to_job_kinds": [
+        "coder",
+        "repair",
+        "conflict",
+        "open_work",
+        "coding",
+        "design",
+        "review",
+        "ship-review",
+        "conductor",
+        "research",
+        "producer",
+        "writer",
+        "overall-analysis",
+        "chat"
+      ],
+      "applies_to_suite_jobs": true,
+      "customer_run_exempt": true,
+      "note": "Craig 2026-12-31 10:45 AM HST: Kim's Grok available; first in coder order, use to 15% of week then take it back out of rotation (re-add to restrictions.out_of_rotation). | Craig 2026-12-31 11:31 AM HST: \"Let Kim's Grok run the suites and reviews, within her 15%.\" grokbuild-kim may run ai-scan-suite conductor, research, writer and overall-analysis and independent cross-family auto_ship reviews, within its 15% weekly cap. Revert when Gemini resets (Sat Jan 2, 12:45 PM HST) or when GPT resets (Tue Jan 5), whichever comes first. Backup: state/lane-order.json.bak-20261231-2132-pre-kim-suites-reviews."
+    },
+    "cursor": {
+      "enabled": true,
+      "meter": "cursor",
+      "stop_pct_week": 50,
+      "stop_pct_5h": 100,
+      "applies_to_roles": [
+        "coder",
+        "non_customer",
+        "ai-scan-suite"
+      ],
+      "applies_to_job_kinds": [
+        "coder",
+        "repair",
+        "conflict",
+        "open_work",
+        "coding",
+        "design",
+        "review",
+        "ship-review",
+        "conductor",
+        "research",
+        "producer",
+        "writer",
+        "overall-analysis",
+        "chat"
+      ],
+      "applies_to_suite_jobs": true,
+      "customer_run_exempt": false,
+      "note": "Craig 2026-12-31 9:16 PM HST: \"Yes, use Grok as backup only when both GPT lanes are full.\" Order for coder work on business-signal-ai and tsv-dispatch and for ai-scan-suite: codex-ubuntu, codex-personal-ubuntu, then cursor-ubuntu as backup, then the remaining lanes. cursor-ubuntu is admitted for both business-signal-ai and tsv-dispatch and remains the cross_lane_review independent reviewer. Grok is never admitted for real customer runs (Gemini first, Claude fallback). Claude stays reserved at 0% except customer runs; grokbuild-kim stays out of rotation. This supersedes Craig 2026-12-31 9:00 PM HST: \"Stop your grok build and move everything to both GPT!\" and \"Don\u2019t stop ongoing fixes.\" Running jobs continue to finish."
+    },
+    "claude": {
+      "enabled": true,
+      "meter": "claude",
+      "stop_pct_week": 0,
+      "stop_pct_5h": 100,
+      "applies_to_roles": [
+        "coder",
+        "non_customer"
+      ],
+      "applies_to_job_kinds": [
+        "coder",
+        "repair",
+        "conflict",
+        "open_work",
+        "coding",
+        "design",
+        "review",
+        "mdr"
+      ],
+      "applies_to_suite_jobs": true,
+      "customer_run_exempt": true,
+      "note": "Craig 2026-12-31 7:07 AM HST: reserve Claude's remaining week for the single AI Website #401 rerun. Remove after that rerun."
+    }
+  },
+  "families": {
+    "known": [
+      "gemini",
+      "claude",
+      "gpt",
+      "cursor-gemini",
+      "grok"
+    ],
+    "e2e": [
+      "gemini",
+      "claude",
+      "gpt"
+    ],
+    "e2e_default": "gemini",
+    "aliases": {
+      "gemini": "gemini",
+      "neon": "gemini",
+      "neon-agy": "gemini",
+      "gemini-ubuntu": "gemini",
+      "claude": "claude",
+      "anthropic": "claude",
+      "claude-cli": "claude",
+      "agy-claude": "claude",
+      "agy_claude": "claude",
+      "agy-claude-ubuntu": "claude",
+      "claude-ubuntu": "claude",
+      "gpt": "gpt",
+      "gpt-personal": "gpt",
+      "gpt_personal": "gpt",
+      "codex": "gpt",
+      "codex-cli": "gpt",
+      "codex-ubuntu": "gpt",
+      "codex-personal-ubuntu": "gpt",
+      "openai": "gpt",
+      "cursor-gemini": "cursor-gemini",
+      "cursor_gemini": "cursor-gemini",
+      "cursor_gemini_cli": "cursor-gemini",
+      "cursor": "cursor",
+      "composer": "cursor",
+      "cursor-ubuntu": "cursor",
+      "grok": "grok",
+      "grok-ubuntu": "grok"
+    },
+    "exclude_aliases": {
+      "claude": [
+        "claude-ubuntu",
+        "agy-claude"
+      ],
+      "gemini": [
+        "gemini-ubuntu",
+        "cursor-gemini"
+      ],
+      "gpt": [
+        "codex-ubuntu",
+        "codex-personal-ubuntu"
+      ],
+      "codex": [
+        "codex-ubuntu",
+        "codex-personal-ubuntu"
+      ],
+      "cursor": [
+        "cursor-ubuntu",
+        "cursor-gemini"
+      ],
+      "grok": [
+        "grok-ubuntu"
+      ]
+    },
+    "customer_providers": {
+      "claude": "claude",
+      "gemini": "neon",
+      "gpt": "gpt",
+      "composer": "cursor",
+      "cursor": "cursor"
+    }
+  },
+  "app_settings": {
+    "customer_lane_order": [
+      "gemini",
+      "claude",
+      "codex"
+    ],
+    "customer_primary_lane": "gemini",
+    "reply_backends": [
+      "openrouter",
+      "vk_bot_mcp",
+      "trip_state"
+    ],
+    "ab_reply_backends": [
+      "openrouter",
+      "vk_bot_mcp"
+    ],
+    "default_reply_backend": "openrouter",
+    "bakeoff_tiers": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "bakeoff_tier_models": {
+      "1": "anthropic/claude-haiku-5.5",
+      "2": "anthropic/claude-haiku-5.5",
+      "3": "anthropic/claude-haiku-5.5",
+      "4": "anthropic/claude-haiku-5.5"
+    },
+    "idle_capacity_lanes": {
+      "claude": 100,
+      "codex": 90,
+      "cursor_models": 100,
+      "other_models": 100,
+      "supergrok": 100,
+      "grok_build": 100
+    },
+    "search_backends": {
+      "default": "grok",
+      "valid": [
+        "grok",
+        "neon"
+      ]
+    }
+  }
+}

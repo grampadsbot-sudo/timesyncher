@@ -3,6 +3,7 @@ import path from 'node:path';
 import { couponCheck, dryRosterCoupon } from './coupon.mjs';
 import { dryMediaLoad } from './media-plan.mjs';
 import { validateStory } from './schema.mjs';
+import { abReplyBackends } from '../../src/vacation/lane-order-config.mjs';
 
 const DRY_ORIGIN = 'https://vacation-staging.timesyncher.com';
 export const LIVE_CHECK_IDS = ['dialog-pdf', 'keepsake-pdf', 'screens', 'onboarding-screens-in-pdf', 'video-check', 'video-check-pass', 'dialog-renderer-ok', 'no-stub-chrome', 'build-sha', 'cleanup', 'stored-cost'];
@@ -51,13 +52,14 @@ function dryTurns(story) {
   }));
 }
 
-export function abArmLabel(story, evidence = {}) {
+export function abArmLabel(story, evidence = {}, options = {}) {
   if (evidence?.storagePath === 'trip_state') return 'Trip State (OpenRouter)';
   if (evidence?.storagePath === 'chat_persist') return 'chat persist';
   if (story.reply_backend === 'trip_state') return 'Trip State (OpenRouter)';
   const id = Number(story.roster?.id);
   if (!Number.isInteger(id) || id > 10) return `none (${story.reply_backend})`;
-  return story.reply_backend === 'vk_bot_mcp' ? 'B vk_bot_mcp' : 'A openrouter';
+  const [armA, armB] = abReplyBackends(options);
+  return story.reply_backend === armB ? `B ${armB}` : `A ${armA}`;
 }
 
 export async function dryRunCustomer(story, options) {

@@ -1,7 +1,8 @@
 import { normalizeSha } from '../void-stale-build.mjs';
+import { abReplyBackends } from '../../src/vacation/lane-order-config.mjs';
 
-export function stampRunReplyBackend(doc, replyBackend) {
-  const backend = replyBackend === 'openrouter' || replyBackend === 'vk_bot_mcp' ? replyBackend : '';
+export function stampRunReplyBackend(doc, replyBackend, options = {}) {
+  const backend = abReplyBackends(options).includes(replyBackend) ? replyBackend : '';
   if (!doc || typeof doc !== 'object' || !backend) return doc;
   const turns = (Array.isArray(doc.turns) ? doc.turns : []).map((turn) => {
     if (turn?.role !== 'app') return turn;

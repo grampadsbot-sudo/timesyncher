@@ -16,6 +16,7 @@ import { createCouponLedger, redeemRosterCoupon } from './coupon.mjs';
 import { couponPaymentSteps } from './onboarding-capture.mjs';
 import { stampUnstoredExchange } from './unstored-turn.mjs';
 import { vkAdminStorage } from '../../src/vacation/vk-admin-review-storage.mjs';
+import { defaultReplyBackend, replyBackends } from '../../src/vacation/lane-order-config.mjs';
 import { assertAdminOnboardingCaptures } from './admin-onboarding-captures.mjs';
 import { captureVacationInviteOnboarding } from './onboarding-invites.mjs';
 import { attachSsrToKeepsakeMetadata } from '../customer_suite/ssr/dialog-hook.mjs';
@@ -238,7 +239,7 @@ export function liveOptions(env = process.env) {
           ...onboardingFields(),
         };
       }
-      const liveCustomer = story.reply_backend === 'vk_bot_mcp' || story.reply_backend === 'trip_state';
+      const liveCustomer = replyBackends().includes(story.reply_backend) && story.reply_backend !== defaultReplyBackend();
       const harnessVacation = { db, tripId: created.tripId, tag: options.tag, openStore: () => vkAdminStorage(ready) };
       const putArtifact = createAdminArtifactWriter({
         origin, login: ready.VK_ADMIN_LOGIN, fetchImpl, harnessVacation,

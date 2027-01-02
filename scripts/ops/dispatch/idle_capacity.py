@@ -19,8 +19,37 @@ from dr_scorecard import read_page, record_miss
 with open(os.path.join(os.path.dirname(__file__), 'meter_lanes.toml'), 'rb') as source:
     METER_LANES = tomllib.load(source)
 
-LANES = {'claude': 100, 'codex': 90, 'cursor_models': 100,
-         'other_models': 100, 'supergrok': 100, 'grok_build': 100}
+LANE_ORDER_FILE = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'dialog-runners', 'lane-order.json')
+)
+
+
+def load_idle_capacity_lanes(config_path=None):
+    target = config_path or os.environ.get('TSV_LANE_ORDER_PATH') or LANE_ORDER_FILE
+    try:
+        with open(target, encoding='utf-8') as source:
+            parsed = json.load(source)
+    except OSError as exc:
+        raise RuntimeError('refused: canonical lane-order config missing or unreadable (%s): %s' % (target, exc)) from exc
+    except ValueError as exc:
+        raise RuntimeError('refused: canonical lane-order config invalid JSON (%s): %s' % (target, exc)) from exc
+    if not isinstance(parsed, dict) or parsed.get('schema') != 'tsv-lane-order-export/v1' or parsed.get('app') != 'timesyncher':
+        raise ValueError('refused: canonical lane-order config schema/app invalid (%s)' % target)
+    app_settings = parsed.get('app_settings')
+    raw = app_settings.get('idle_capacity_lanes') if isinstance(app_settings, dict) else None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError('refused: canonical lane-order config missing app_settings.idle_capacity_lanes (%s)' % target)
+    out = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError('refused: invalid lane name in app_settings.idle_capacity_lanes (%s)' % target)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not (0 <= value <= 100):
+            raise ValueError('refused: invalid cutoff for lane %r in app_settings.idle_capacity_lanes (%s)' % (key, target))
+        out[key.strip()] = value
+    return out
+
+
+LANES = load_idle_capacity_lanes()
 METERS_SLUG = 'bot-admin/meters/lanes-latest'
 FRESH = 6 * 3600
 HEARTBEAT = 30 * 60
@@ -214,11 +243,12 @@ def legacy_lanes_map(text):
 
 def lane_readings_from_rows(rows):
     readings = {}
+    meter_lane_keys = {value: key for key, value in METER_LANES.items()}
     for row in rows:
         if not isinstance(row, dict): continue
         lane = row.get('lane'); as_of = row.get('as_of', 'unknown')
-        if lane in (METER_LANES['claude'], METER_LANES['codex']):
-            key = 'claude' if lane == METER_LANES['claude'] else 'codex'
+        if lane in meter_lane_keys:
+            key = meter_lane_keys[lane]
             windows = []
             if row.get('pct_5h') is not None:
                 windows.append(dict(pct_used=row['pct_5h'], reset=row.get('reset_5h', 'unknown'), as_of=as_of))
@@ -253,7 +283,7 @@ def normalize(raw, now, hard_stop):
                     reset='unknown', stale=True, available=True)
 
 
-def read_meters(now, root=D, reader=read_page, dry=False):
+def read_meters(now, root=D, reader=read_page, dry=False, lanes=None, config_path=None):
     page = ''
     try: page = reader(METERS_SLUG)
     except Exception: pass
@@ -263,8 +293,9 @@ def read_meters(now, root=D, reader=read_page, dry=False):
         with open(root + '/meters/lanes-latest.json') as source:
             cached.update(lane_readings_from_rows(meter_rows_from_page(source.read())))
     except Exception: pass
+    active_lanes = lanes if lanes is not None else (load_idle_capacity_lanes(config_path) if config_path is not None else LANES)
     readings = {}
-    for lane, stop in LANES.items():
+    for lane, stop in active_lanes.items():
         candidates = [cached.get(lane, {})]
         try: candidates.append(file_json(root + '/meters/' + lane + '.json'))
         except Exception: pass
@@ -277,10 +308,11 @@ def read_meters(now, root=D, reader=read_page, dry=False):
         except Exception:
             if not any(isinstance(w, dict) and (w.get('windows') or w.get('pct_used') is not None) for w in candidates):
                 candidates.append(dict(as_of=utc(now), stale=True))
-        if lane in ('cursor_models', 'other_models'):
+        if lane.endswith('_models'):
             try:
                 raw = file_json(root + '/meters/cursor.json')
-                candidates.append(dict(pct_used=raw[lane + '_pct'], as_of=raw['as_of'], reset=raw.get('reset', 'monthly')))
+                if (lane + '_pct') in raw:
+                    candidates.append(dict(pct_used=raw[lane + '_pct'], as_of=raw['as_of'], reset=raw.get('reset', 'monthly')))
             except Exception: pass
         def observed(raw):
             try: return stamp(raw['as_of'])
@@ -757,8 +789,9 @@ def stop_files(root=D):
     return result
 
 
-def format_dry_plan(meters, result, stops):
-    lines = ['DRY PLAN lanes: ' + ', '.join(sorted(LANES))]
+def format_dry_plan(meters, result, stops, lanes=None, config_path=None):
+    active_lanes = lanes if lanes is not None else (load_idle_capacity_lanes(config_path) if config_path is not None else LANES)
+    lines = ['DRY PLAN lanes: ' + ', '.join(sorted(active_lanes))]
     lines.append('DRY PLAN meters: ' + '; '.join(
         '%s pct=%s stale=%s available=%s' % (name, m['pct_used'], m['stale'], m['available']) for name, m in sorted(meters.items())))
     if result.get('idle'):

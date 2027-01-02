@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { xaiPlaceSearchModelId } from '../src/vacation/provider-env.mjs';
+import { bakeoffTierConfig } from '../src/vacation/lane-order-config.mjs';
 import { openRouterCachedSystemPart, openRouterChatVisibleText, openRouterProviderSpread, openRouterReturnedModelMatches, openRouterShouldCompactRetry, openRouterTemperatureSpread, openRouterTierReasoningSpread, openRouterTierReplyTimeoutMs, openRouterTierRequestMaxTokens } from './openrouter-tier-provider.mjs';
 export { openRouterChatVisibleText, openRouterTemperatureSpread } from './openrouter-tier-provider.mjs';
 export const REPLY_RULES_SLUG = 'bot-admin/skills/time-syncher/vacation-app-reply-rules';
@@ -29,28 +30,23 @@ export const TRIP_INTAKE_JEV_QUESTION = {
   type: 'noul',
   instructions: 'Is this customer message a trip intake? True when they are describing a vacation to plan: where, when, who is going, or what they want to do. False for a short follow-up, a price or access question, or a small change that is not a trip description.',
 };
-const BAKEOFF_TIER_MODELS = {
-  1: 'anthropic/claude-haiku-5.5',
-  2: 'anthropic/claude-haiku-5.5',
-  3: 'anthropic/claude-haiku-5.5',
-  4: 'anthropic/claude-haiku-5.5',
-};
 const BANNED_GPT_MINI = /gpt-.*mini/i;
 const TIER_MODELS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dialog-runners/tier_models.json');
 
-function bakeoffMapFromFile(parsed) {
+function bakeoffMapFromFile(parsed, tiers) {
   const models = parsed?.models && typeof parsed.models === 'object' ? parsed.models : parsed;
   const out = {};
-  for (const tier of [1, 2, 3, 4]) {
+  for (const tier of tiers) {
     out[tier] = text(models?.[tier] ?? models?.[String(tier)], 120);
   }
   return out;
 }
 
-export function assertBakeoffMap(map) {
-  for (const tier of [1, 2, 3, 4]) {
+export function assertBakeoffMap(map, options = {}) {
+  const { tiers, models } = bakeoffTierConfig(options);
+  for (const tier of tiers) {
     const model = text(map?.[tier] ?? map?.[String(tier)], 120);
-    if (model !== BAKEOFF_TIER_MODELS[tier]) {
+    if (model !== models[tier]) {
       throw new Error(`refused: tier_models.json drifted at tier ${tier}`);
     }
     if (BANNED_GPT_MINI.test(model)) throw new Error(`refused: tier ${tier} is a banned gpt mini model`);
@@ -58,11 +54,12 @@ export function assertBakeoffMap(map) {
   return true;
 }
 
-function loadBakeoffMap() {
+function loadBakeoffMap(options = {}) {
+  const { tiers } = bakeoffTierConfig(options);
   const parsed = JSON.parse(fs.readFileSync(TIER_MODELS_FILE, 'utf8'));
   if (parsed?.no_gpt5mini !== true) throw new Error('refused: tier_models.json drifted (no_gpt5mini)');
-  const map = bakeoffMapFromFile(parsed);
-  assertBakeoffMap(map);
+  const map = bakeoffMapFromFile(parsed, tiers);
+  assertBakeoffMap(map, options);
   return map;
 }
 
@@ -75,7 +72,10 @@ export function isBakeoffModelId(modelId) {
   return BAKEOFF_MODEL_IDS.has(model);
 }
 
-export function bakeoffTierModels() {
+export function bakeoffTierModels(options = {}) {
+  if (options?.laneOrderPath || options?.laneOrderConfig !== undefined || options?.env?.TSV_LANE_ORDER_PATH) {
+    return { ...bakeoffTierConfig(options).models };
+  }
   return { ...OPENROUTER_TIER_CHAT_MODELS };
 }
 

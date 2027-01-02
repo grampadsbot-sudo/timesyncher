@@ -5,19 +5,19 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { isGroundingRedirectUrl, publicSourceUrl, stripGroundingRedirectLinks } from './grounding-url.mjs';
 import { resolveDossierGroundingRedirects } from './grounding-redirect.mjs';
+import { vkSearchBackendsConfig } from './lane-order-config.mjs';
 
 const execFileAsync = promisify(execFile);
 
-const VK_SEARCH_BACKEND_DEFAULT = 'grok';
-const VK_SEARCH_BACKENDS = Object.freeze(['grok', 'neon']);
 const VK_NEON_TIMEOUT_MS = 180_000;
 const VK_NEON_REDIRECT_TIMEOUT_MS = 4_000;
 
-export function vkSearchBackend(env = process.env) {
+export function vkSearchBackend(env = process.env, options = {}) {
+  const { defaultBackend, valid } = vkSearchBackendsConfig({ env, ...options });
   const raw = String(env?.SEARCH_BACKEND ?? '').trim().toLowerCase();
-  if (!raw) return VK_SEARCH_BACKEND_DEFAULT;
-  if (VK_SEARCH_BACKENDS.includes(raw)) return raw;
-  const err = new Error(`Unsupported SEARCH_BACKEND: ${raw} (expected grok or neon)`);
+  if (!raw) return defaultBackend;
+  if (valid.includes(raw)) return raw;
+  const err = new Error(`Unsupported SEARCH_BACKEND: ${raw} (expected ${valid.join(' or ')})`);
   err.code = 'vk_search_bad_backend';
   throw err;
 }

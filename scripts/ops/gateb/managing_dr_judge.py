@@ -11,7 +11,26 @@ from pathlib import Path
 import tempfile
 
 ROOT = os.path.expanduser("~/tsv-gateb/dr-description-judgments")
-REVIEWERS = {"gpt", "claude-code", "grok", "dr-eggbot"}
+LANE_ORDER_FILE = Path(__file__).resolve().parents[3] / "dialog-runners" / "lane-order.json"
+BOT_REVIEWER_HANDLES = frozenset({"claude-code", "dr-eggbot"})
+
+
+def load_reviewers(config_path=None):
+    target = Path(config_path or os.environ.get("TSV_LANE_ORDER_PATH") or LANE_ORDER_FILE)
+    try:
+        parsed = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"refused: canonical lane-order config missing or invalid ({target}): {exc}") from exc
+    if not isinstance(parsed, dict) or parsed.get("schema") != "tsv-lane-order-export/v1" or parsed.get("app") != "timesyncher":
+        raise ValueError(f"refused: canonical lane-order config schema/app invalid ({target})")
+    families = parsed.get("families")
+    known = families.get("known") if isinstance(families, dict) else None
+    if not isinstance(known, list) or not known or not all(isinstance(x, str) and x.strip() for x in known):
+        raise ValueError(f"refused: canonical lane-order config missing families.known ({target})")
+    return frozenset({x.strip().lower() for x in known} | BOT_REVIEWER_HANDLES)
+
+
+REVIEWERS = load_reviewers()
 
 
 def atomic_json(path, value):
@@ -60,10 +79,11 @@ class ManagingDrJudge:
         return {"key": key, "input": body}
 
     @staticmethod
-    def valid_receipt(receipt, request):
+    def valid_receipt(receipt, request, reviewers=None):
+        allowed = reviewers if reviewers is not None else REVIEWERS
         if not isinstance(receipt, dict) or receipt.get("key") != request["key"] or receipt.get("input") != request["input"]:
             return False
-        if receipt.get("reviewer") not in REVIEWERS or not str(receipt.get("reason") or "").strip():
+        if receipt.get("reviewer") not in allowed or not str(receipt.get("reason") or "").strip():
             return False
         try:
             stamp = datetime.datetime.fromisoformat(receipt["reviewed_at"].replace("Z", "+00:00"))
