@@ -69,9 +69,19 @@ try {
 
   const vercel = JSON.parse(fs.readFileSync(path.join(REPO, 'vercel.json'), 'utf8'));
   const includeFiles = String(vercel.functions['api/[...route].mjs'].includeFiles || '');
+  assert.ok(includeFiles.length <= 256, `vercel.json includeFiles must be <= 256 chars, got ${includeFiles.length}`);
   const included = includeFiles.replace(/^\{|\}$/g, '').split(',').map((item) => item.trim()).filter(Boolean);
   assert.ok(included.includes('dialog-runners/lane-order.json'));
   assert.ok(included.includes('dialog-runners/tier_models.json'));
+  assert.ok(included.includes('scripts/vacation-app-reply-rules-snapshot.json'));
+  assert.ok(included.includes('content/onboarding-welcome.json'));
+  assert.ok(included.includes('scripts/fixtures/vk-search-census/results/*.json'));
+  assert.ok(included.includes('scripts/fixtures/vk-admin-review/*.json'));
+  assert.ok(
+    included.includes('config/chat-itinerary-edit-trips.json') || included.includes('config/*.json'),
+    'vercel.json includeFiles must bundle config/chat-itinerary-edit-trips.json',
+  );
+  assert.ok(fs.existsSync(path.join(REPO, 'config/chat-itinerary-edit-trips.json')));
 
   const dispatchRoot = process.env.TSV_DISPATCH_ROOT || path.join(os.homedir(), 'tsv-dispatch');
   const exportScript = path.join(dispatchRoot, 'bin', 'export-lane-order.py');
